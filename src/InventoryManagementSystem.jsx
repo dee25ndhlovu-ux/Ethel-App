@@ -1,0 +1,1421 @@
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+
+/* =====================================================================
+   OCTAVIOUS · STOCK, DELIVERIES & TILL (single-file prototype)
+   ---------------------------------------------------------------------
+   • Everything is saved in this browser's localStorage, and other open
+     tabs on the same device stay in sync through the "storage" event.
+   • Barcode input: USB/Bluetooth scanner guns type into the always-focused
+     scan bar and press Enter. Phones use the camera (BarcodeDetector,
+     Chrome on Android) or the simulated scan buttons under the camera.
+   • Routing: box barcode → +1 box into the back room (blue, chime).
+              packet barcode or till tile → −1 from the shelf (green, bleep).
+   ===================================================================== */
+
+const KEYS = {
+  products: 'vibe_inventory_products',
+  tx: 'vibe_inventory_tx_log',
+  log: 'vibe_inventory_activity',
+};
+
+/* ---------- small helpers ---------- */
+
+function loadJSON(key, fallback) {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    const value = raw ? JSON.parse(raw) : fallback;
+    return Array.isArray(fallback) && !Array.isArray(value) ? fallback : value;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJSON(key, value) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage full or blocked: the app keeps working for this session */
+  }
+}
+
+const newId = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+const toInt = (v, fallback = 0) => {
+  const n = Number.parseInt(v, 10);
+  return Number.isFinite(n) ? n : fallback;
+};
+const toMoney = (v) => {
+  const n = Number.parseFloat(v);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : NaN;
+};
+const fmt = (n) => `${n < -0.004 ? '−' : ''}$${Math.abs(n || 0).toFixed(2)}`;
+const unitCost = (p) => (p.units_per_box > 0 ? (p.bulk_buying_price || 0) / p.units_per_box : 0);
+const isLow = (p) => p.shelf_stock < p.reorder_level;
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function statusOf(p) {
+  if (p.shelf_stock < 1) return p.storeroom_stock > 0 ? { word: 'Shelf empty', tone: 'text-red-600' } : { word: 'Sold out', tone: 'text-red-600' };
+  if (isLow(p)) return { word: `${p.shelf_stock} left`, tone: 'text-amber-700' };
+  return { word: 'In stock', tone: 'text-slate-500' };
+}
+
+function describeBack(p) {
+  if (p.units_per_box <= 1) return plural(p.storeroom_stock, 'unit');
+  const boxes = Math.floor(p.storeroom_stock / p.units_per_box);
+  const loose = p.storeroom_stock % p.units_per_box;
+  return `${plural(boxes, 'box', 'boxes')}${loose ? ` + ${loose} loose` : ''}`;
+}
+
+function normalizeProduct(p) {
+  return {
+    id: p.id || newId('p'),
+    name: String(p.name || 'Unnamed product'),
+    box_barcode: String(p.box_barcode || '').trim(),
+    item_barcode: String(p.item_barcode || '').trim(),
+    units_per_box: Math.max(1, toInt(p.units_per_box, 1)),
+    storeroom_stock: Math.max(0, toInt(p.storeroom_stock, 0)),
+    shelf_stock: Math.max(0, toInt(p.shelf_stock, 0)),
+    bulk_buying_price: Number(p.bulk_buying_price) || 0,
+    unit_selling_price: Number(p.unit_selling_price) || 0,
+    reorder_level: Math.max(0, toInt(p.reorder_level, 0)),
+    quick_tile: Boolean(p.quick_tile),
+    created_at: p.created_at || Date.now(),
+  };
+}
+
+function sampleShop() {
+  const rows = [
+    ['Maize meal 10kg', '', '6001000000017', 1, 7.0, 9.5, 10, 4, 5, false],
+    ['Maputi 50g', '6001000000024', '6001000000031', 24, 4.8, 0.3, 48, 30, 12, false],
+    ['Cooking oil 2L', '6001000000048', '6001000000055', 6, 21.0, 4.5, 12, 2, 4, false],
+    ['Matches 10-pack', '6001000000079', '', 10, 3.0, 0.5, 20, 0, 5, false],
+    ['Orange juice 2L (local)', '6001000000062', '', 6, 9.0, 2.0, 6, 5, 4, true],
+    ['Bread loaf', '', '', 1, 0.85, 1.2, 0, 18, 6, true],
+    ['Scones', '', '', 1, 0.15, 0.3, 0, 24, 8, true],
+  ];
+  return rows.map(([name, box, item, per, cost, price, back, shelf, reorder, tile]) =>
+    normalizeProduct({
+      id: newId('p'), name, box_barcode: box, item_barcode: item, units_per_box: per,
+      bulk_buying_price: cost, unit_selling_price: price, storeroom_stock: back,
+      shelf_stock: shelf, reorder_level: reorder, quick_tile: tile,
+    }),
+  );
+}
+
+/* ---------- sound: one shared AudioContext, short synthesized tones ---------- */
+
+let audioCtx = null;
+function chirp(kind) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = audioCtx || new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t0 = audioCtx.currentTime;
+    const tone = (freq, start, dur, wave, vol) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = wave;
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, t0 + start);
+      gain.gain.exponentialRampToValueAtTime(vol, t0 + start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + start + dur);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t0 + start);
+      osc.stop(t0 + start + dur + 0.02);
+    };
+    if (kind === 'sale') {
+      // high register till bleep
+      tone(1760, 0, 0.07, 'square', 0.05);
+      tone(2349, 0.07, 0.09, 'square', 0.05);
+    } else if (kind === 'delivery') {
+      // warehouse chime
+      tone(659, 0, 0.45, 'sine', 0.14);
+      tone(880, 0.12, 0.45, 'sine', 0.11);
+      tone(1319, 0.24, 0.6, 'sine', 0.07);
+    } else if (kind === 'notice') {
+      tone(880, 0, 0.12, 'triangle', 0.1);
+      tone(660, 0.12, 0.16, 'triangle', 0.1);
+    } else if (kind === 'loss') {
+      tone(330, 0, 0.18, 'triangle', 0.12);
+      tone(220, 0.16, 0.3, 'triangle', 0.12);
+    } else {
+      tone(150, 0, 0.26, 'sawtooth', 0.08);
+    }
+  } catch {
+    /* audio is optional */
+  }
+}
+
+/* ---------- hook: keep the scan bar focused for handheld scanners ---------- */
+
+function useScannerAutofocus(ref, enabled) {
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const TEXT = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, [contenteditable="true"]';
+    const isTextEntry = (el) => Boolean(el && el !== ref.current && el.closest && el.closest(TEXT));
+    const isBusy = (el) => isTextEntry(el) || Boolean(el && el.tagName === 'SELECT');
+    const focus = () => {
+      const el = ref.current;
+      if (el && document.activeElement !== el) el.focus({ preventScroll: true });
+    };
+    const onIdle = () => {
+      const a = document.activeElement;
+      if (!a || a === document.body) focus();
+    };
+    const onPointerUp = (e) => {
+      if (isBusy(e.target)) return;
+      window.setTimeout(() => { if (!isBusy(document.activeElement)) focus(); }, 0);
+    };
+    // A scanner gun "types" fast. If focus sat on a button, pull the keystroke into the scan bar.
+    const onKeyDown = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+      if (isTextEntry(document.activeElement)) return;
+      focus();
+    };
+    onIdle();
+    focus();
+    document.addEventListener('pointerup', onPointerUp);
+    document.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('focus', onIdle);
+    const timer = window.setInterval(onIdle, 1500);
+    return () => {
+      document.removeEventListener('pointerup', onPointerUp);
+      document.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('focus', onIdle);
+      window.clearInterval(timer);
+    };
+  }, [ref, enabled]);
+}
+
+/* ---------- styles that Tailwind's default build does not ship ---------- */
+
+const CSS = `
+@keyframes imsFlash { from { opacity: 1 } to { opacity: 0 } }
+.ims-flash { animation: imsFlash .7s ease-out forwards }
+@keyframes imsRow { 0%,100% { background-color: rgb(254 242 242) } 50% { background-color: rgb(254 202 202) } }
+.ims-row-alert { animation: imsRow 1.4s ease-in-out infinite }
+@keyframes imsLaser { 0%,100% { top: 12% } 50% { top: 84% } }
+.ims-laser { animation: imsLaser 2.2s ease-in-out infinite }
+@media (prefers-reduced-motion: reduce) {
+  .ims-flash { animation-duration: .01s }
+  .ims-row-alert { animation: none; background-color: rgb(254 226 226) }
+  .ims-laser { animation: none; top: 50% }
+}
+`;
+
+/* ---------- presentational pieces ---------- */
+
+const ICONS = {
+  scan: 'M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M13 8v8M17 8v8',
+  camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10',
+  till: 'M4 4h16v6H4zM6 10v10h12V10M9 14h6',
+  truck: 'M2 6h11v10H2zM13 9h4l3 3v4h-7M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  boxes: 'M3 7l9-4 9 4-9 4-9-4zM3 7v10l9 4 9-4V7M12 11v10',
+  money: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 9v.01M18 15v.01',
+  alert: 'M12 3l10 18H2L12 3zM12 10v4M12 17v.01',
+  close: 'M6 6l12 12M18 6L6 18',
+  undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
+};
+
+function Icon({ name, className = 'h-5 w-5' }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+function AlertDot() {
+  return (
+    <span className="relative inline-flex h-2.5 w-2.5 shrink-0" title="Below reorder level">
+      <span className="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75 motion-safe:animate-ping" />
+      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-600" />
+    </span>
+  );
+}
+
+function Field({ label, hint, error, children, htmlFor }) {
+  return (
+    <div>
+      <label htmlFor={htmlFor} className="mb-1 block text-sm font-medium text-slate-700">{label}</label>
+      {children}
+      {error ? <p className="mt-1 text-sm text-red-600">{error}</p> : hint ? <p className="mt-1 text-xs text-slate-500">{hint}</p> : null}
+    </div>
+  );
+}
+
+const inputCls = (bad) =>
+  `w-full rounded-lg border bg-white px-3 py-2.5 text-base text-slate-900 outline-none transition focus:ring-2 sm:text-sm ${bad ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:border-blue-500 focus:ring-blue-100'}`;
+
+const btn = {
+  base: 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 select-none',
+  primary: 'bg-blue-600 text-white hover:bg-blue-700',
+  green: 'bg-emerald-600 text-white hover:bg-emerald-700',
+  plain: 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50',
+  quiet: 'text-slate-600 hover:bg-slate-100',
+  danger: 'border border-red-200 bg-white text-red-700 hover:bg-red-50',
+};
+
+function Card({ title, aside, children, className = '' }) {
+  return (
+    <section className={`rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 ${className}`}>
+      {title && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+          <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
+          {aside}
+        </div>
+      )}
+      <div className="p-4">{children}</div>
+    </section>
+  );
+}
+
+function StepTag({ n, tone = 'slate' }) {
+  const tones = { slate: 'bg-slate-900 text-white', blue: 'bg-blue-600 text-white' };
+  return <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${tones[tone]}`}>{n}</span>;
+}
+
+/* ---------- camera scanner: live feed + target box overlay ---------- */
+
+function CameraScanner({ onCode, products, onClose }) {
+  const videoRef = useRef(null);
+  const canvasRef = useRef(null);
+  const onCodeRef = useRef(onCode);
+  onCodeRef.current = onCode;
+  const [status, setStatus] = useState('starting'); // starting | live | no-detector | no-camera
+
+  useEffect(() => {
+    let stream = null;
+    let raf = 0;
+    let stopped = false;
+    let detector = null;
+    let lastCode = '';
+    let lastAt = 0;
+    let lastTry = 0;
+    let busy = false;
+
+    const drawOverlay = () => {
+      const c = canvasRef.current;
+      if (!c) return;
+      const w = c.clientWidth;
+      const h = c.clientHeight;
+      const dpr = window.devicePixelRatio || 1;
+      if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+      const g = c.getContext('2d');
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.clearRect(0, 0, w, h);
+      const bw = w * 0.74;
+      const bh = Math.min(h * 0.46, bw * 0.55);
+      const x = (w - bw) / 2;
+      const y = (h - bh) / 2;
+      g.fillStyle = 'rgba(15,23,42,.45)';
+      g.fillRect(0, 0, w, h);
+      g.clearRect(x, y, bw, bh);
+      g.strokeStyle = '#fff';
+      g.lineWidth = 3;
+      const k = 22;
+      [[x, y, 1, 1], [x + bw, y, -1, 1], [x, y + bh, 1, -1], [x + bw, y + bh, -1, -1]].forEach(([cx, cy, sx, sy]) => {
+        g.beginPath();
+        g.moveTo(cx, cy + sy * k);
+        g.lineTo(cx, cy);
+        g.lineTo(cx + sx * k, cy);
+        g.stroke();
+      });
+    };
+
+    const tick = async () => {
+      if (stopped) return;
+      drawOverlay();
+      const v = videoRef.current;
+      const now = performance.now();
+      if (detector && !busy && v && v.readyState >= 2 && now - lastTry > 220) {
+        busy = true;
+        lastTry = now;
+        try {
+          const found = await detector.detect(v);
+          const code = found && found[0] && found[0].rawValue;
+          if (code && (code !== lastCode || Date.now() - lastAt > 2500)) {
+            lastCode = code;
+            lastAt = Date.now();
+            if (navigator.vibrate) navigator.vibrate(40);
+            onCodeRef.current(code);
+          }
+        } catch {
+          /* a frame failed to decode; try the next one */
+        }
+        busy = false;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+
+    (async () => {
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no camera api');
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+        const v = videoRef.current;
+        v.srcObject = stream;
+        await v.play();
+        if ('BarcodeDetector' in window) {
+          try {
+            detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf', 'qr_code'] });
+          } catch {
+            detector = new window.BarcodeDetector();
+          }
+          setStatus('live');
+        } else {
+          setStatus('no-detector');
+        }
+      } catch {
+        setStatus('no-camera');
+      }
+      tick();
+    })();
+
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  const samples = products.flatMap((p) => [
+    p.box_barcode && { code: p.box_barcode, label: `${p.name} · box` },
+    p.item_barcode && { code: p.item_barcode, label: `${p.name} · packet` },
+  ]).filter(Boolean);
+
+  const message = {
+    starting: 'Starting the camera…',
+    live: 'Hold the barcode inside the frame. It scans by itself.',
+    'no-detector': 'Camera is on, but this browser cannot read barcodes from it. Chrome on Android can. Use the simulated scans below meanwhile.',
+    'no-camera': 'No camera available (or permission was refused). Simulated feed: tap a code below to scan it.',
+  }[status];
+
+  return (
+    <Card
+      title="Camera scanner"
+      aside={<button type="button" onClick={onClose} className={`${btn.base} ${btn.quiet} min-h-[36px] px-3`}>Close</button>}
+    >
+      <div className="relative mx-auto aspect-[4/3] max-h-[52vh] w-full overflow-hidden rounded-lg bg-slate-900 sm:aspect-video">
+        <video ref={videoRef} className="absolute inset-0 h-full w-full object-cover" playsInline muted />
+        {status === 'no-camera' && (
+          <div className="absolute inset-0 opacity-80" style={{ background: 'repeating-linear-gradient(90deg,#1e293b 0 6px,#0f172a 6px 9px)' }} />
+        )}
+        <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />
+        <div className="ims-laser absolute left-[13%] right-[13%] h-0.5 bg-red-500 shadow-[0_0_8px_2px_rgba(239,68,68,.7)]" />
+      </div>
+      <p className="mt-3 text-sm text-slate-600" role="status">{message}</p>
+      {samples.length > 0 && (
+        <div className="mt-3">
+          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">Simulate a scan</p>
+          <div className="flex flex-wrap gap-2">
+            {samples.map((s) => (
+              <button key={s.code} type="button" onClick={() => onCode(s.code)} className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50">
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/* =====================================================================
+   MAIN COMPONENT
+   ===================================================================== */
+
+const TABS = [
+  { id: 'till', label: 'Till', icon: 'till' },
+  { id: 'delivery', label: 'Delivery', icon: 'truck' },
+  { id: 'stock', label: 'Stock', icon: 'boxes' },
+  { id: 'money', label: 'Money', icon: 'money' },
+];
+
+const blankDraft = (code = '') => ({
+  name: '',
+  kind: 'box', // 'box' = comes in boxes · 'single' = sold as delivered (e.g. a mealie-meal bag)
+  box_barcode: code,
+  item_barcode: '',
+  units_per_box: '12',
+  bulk_cost: '',
+  price: '',
+  reorder_level: '5',
+  boxes: '1',
+  place: 'storeroom',
+  quick_tile: null, // null = automatic: on only when the product has no barcode at all
+});
+
+export default function InventoryManagementSystem() {
+  /* --- persistent state --- */
+  const [products, setProducts] = useState(() => loadJSON(KEYS.products, []).map(normalizeProduct));
+  const [transactions, setTransactions] = useState(() => loadJSON(KEYS.tx, []));
+  const [activity, setActivity] = useState(() => loadJSON(KEYS.log, []));
+
+  /* --- interface state --- */
+  const [tab, setTab] = useState('till');
+  const [scanValue, setScanValue] = useState('');
+  const [keyboardOn, setKeyboardOn] = useState(false);
+  const [cameraOn, setCameraOn] = useState(false);
+  const [flash, setFlash] = useState(null);
+  const [pendingLinkId, setPendingLinkId] = useState(null);
+  const [unknownCode, setUnknownCode] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [draftErrors, setDraftErrors] = useState({});
+  const [draftKey, setDraftKey] = useState(0);
+  const [writeOff, setWriteOff] = useState(null);
+  const [undoStack, setUndoStack] = useState([]);
+  const [search, setSearch] = useState('');
+  const [lowOnly, setLowOnly] = useState(false);
+  const [bannerHidden, setBannerHidden] = useState(false);
+  const [armed, setArmed] = useState(null); // two-tap confirmation key
+  const [detailId, setDetailId] = useState(null); // product sheet with the full numbers
+  const scannerRef = useRef(null);
+  const draftNameRef = useRef(null);
+
+  /* --- persistence + cross-tab sync --- */
+  useEffect(() => saveJSON(KEYS.products, products), [products]);
+  useEffect(() => saveJSON(KEYS.tx, transactions), [transactions]);
+  useEffect(() => saveJSON(KEYS.log, activity), [activity]);
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (!e.newValue) return;
+      try {
+        if (e.key === KEYS.products) setProducts(JSON.parse(e.newValue).map(normalizeProduct));
+        if (e.key === KEYS.tx) setTransactions(JSON.parse(e.newValue));
+      } catch {
+        /* ignore malformed data from elsewhere */
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  useScannerAutofocus(scannerRef, !writeOff && !detailId);
+
+  useEffect(() => {
+    if (!armed) return undefined;
+    const t = window.setTimeout(() => setArmed(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [armed]);
+
+  useEffect(() => {
+    // focus the name field each time a new setup form opens
+    if (draftKey && draftNameRef.current) draftNameRef.current.focus();
+  }, [draftKey]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (writeOff) setWriteOff(null);
+      else if (detailId) setDetailId(null);
+      else if (pendingLinkId) setPendingLinkId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [writeOff, detailId, pendingLinkId]);
+
+  /* --- derived data --- */
+  const lowItems = useMemo(() => products.filter(isLow).sort((a, b) => a.shelf_stock - b.shelf_stock), [products]);
+  const lowKey = lowItems.map((p) => p.id).join(',');
+  useEffect(() => setBannerHidden(false), [lowKey]);
+
+  const tiles = useMemo(() => products.filter((p) => p.quick_tile).sort((a, b) => a.name.localeCompare(b.name)), [products]);
+  const pendingProduct = products.find((p) => p.id === pendingLinkId) || null;
+
+  const finance = useMemo(() => {
+    let revenue = 0, cogs = 0, loss = 0, bought = 0, unitsSold = 0;
+    const per = {};
+    for (const t of transactions) {
+      const row = per[t.product_id] || (per[t.product_id] = { id: t.product_id, name: t.name, sold: 0, revenue: 0, cogs: 0, lost: 0, loss: 0 });
+      if (t.type === 'SALE') { revenue += t.revenue; cogs += t.cost; unitsSold += t.qty; row.sold += t.qty; row.revenue += t.revenue; row.cogs += t.cost; }
+      else if (t.type === 'LOSS') { loss += t.cost; row.lost += t.qty; row.loss += t.cost; }
+      else if (t.type === 'DELIVERY') { bought += t.cost; }
+    }
+    const stockValue = products.reduce((s, p) => s + (p.storeroom_stock + p.shelf_stock) * unitCost(p), 0);
+    const rows = Object.values(per).filter((r) => r.sold || r.lost).sort((a, b) => b.revenue - a.revenue);
+    return { revenue, cogs, loss, bought, unitsSold, stockValue, net: revenue - cogs - loss, rows };
+  }, [transactions, products]);
+
+
+  /* --- core plumbing --- */
+  const log = useCallback((kind, msg, source = 'Screen') => {
+    setActivity((prev) => [{ id: newId('a'), t: Date.now(), kind, msg, source }, ...prev].slice(0, 200));
+  }, []);
+
+  const signal = (kind) => {
+    chirp(kind);
+    const tone = kind === 'sale' ? 'green' : kind === 'error' ? 'red' : kind === 'delivery' ? 'blue' : null;
+    if (tone) setFlash({ tone, key: `${Date.now()}${Math.random()}` });
+  };
+
+  const mkTx = (type, p, qty, extra = {}) => ({
+    id: newId('tx'), t: Date.now(), type, product_id: p.id, name: p.name, qty, revenue: 0, cost: 0, note: '', ...extra,
+  });
+
+  const commit = (label, nextProducts, newTx = []) => {
+    setUndoStack((s) => [{ label, products, transactions }, ...s].slice(0, 25));
+    setProducts(nextProducts);
+    if (newTx.length) setTransactions((prev) => [...newTx, ...prev]);
+  };
+
+  const undo = () => {
+    const [last, ...rest] = undoStack;
+    if (!last) return;
+    setProducts(last.products);
+    setTransactions(last.transactions);
+    setUndoStack(rest);
+    setPendingLinkId(null);
+    log('info', `Undid ${last.label}.`);
+    chirp('notice');
+  };
+
+  const focusScanner = () => window.setTimeout(() => scannerRef.current && scannerRef.current.focus({ preventScroll: true }), 0);
+
+  /* --- stock movements --- */
+  const receiveBox = (p, source) => {
+    const units = p.units_per_box;
+    commit(`receiving ${p.name}`,
+      products.map((x) => (x.id === p.id ? { ...x, storeroom_stock: x.storeroom_stock + units } : x)),
+      [mkTx('DELIVERY', p, units, { cost: p.bulk_buying_price, note: units > 1 ? '1 box' : '1 unit' })]);
+    log('delivery', units > 1
+      ? `Received 1 box of ${p.name}: ${units} units into the back room.`
+      : `Received 1 ${p.name} into the back room.`, source);
+    signal('delivery');
+  };
+
+  const sellOne = (p, source) => {
+    if (p.shelf_stock < 1) {
+      signal('error');
+      log('error', p.storeroom_stock > 0
+        ? `${p.name}: the shelf is empty. Open a box from the back room first (${describeBack(p)} there).`
+        : `${p.name} is sold out: none on the shelf or in the back room.`, source);
+      return;
+    }
+    const left = p.shelf_stock - 1;
+    commit(`the sale of ${p.name}`,
+      products.map((x) => (x.id === p.id ? { ...x, shelf_stock: left } : x)),
+      [mkTx('SALE', p, 1, { revenue: p.unit_selling_price, cost: unitCost(p) })]);
+    log('sale', `Sold 1 ${p.name} for ${fmt(p.unit_selling_price)}. ${left} left on the shelf.`, source);
+    signal('sale');
+  };
+
+  const moveToShelf = (p, source, linkCode = null) => {
+    const qty = Math.min(p.units_per_box, p.storeroom_stock);
+    commit(linkCode ? `linking and unpacking ${p.name}` : `unpacking ${p.name}`,
+      products.map((x) => (x.id === p.id ? {
+        ...x,
+        storeroom_stock: x.storeroom_stock - qty,
+        shelf_stock: x.shelf_stock + qty,
+        item_barcode: linkCode || x.item_barcode,
+      } : x)),
+      [mkTx('MOVE', p, qty, { note: linkCode ? `packet barcode ${linkCode} linked` : 'back room → shelf' })]);
+    if (linkCode) log('link', `Linked packet barcode ${linkCode} to ${p.name}. Scanning it now sells 1.`, source);
+    log('move', `Opened ${p.units_per_box > 1 && qty === p.units_per_box ? '1 box of ' : ''}${p.name}: ${qty} moved to the shelf (${p.shelf_stock + qty} there now).`, source);
+    signal('delivery');
+    setPendingLinkId(null);
+  };
+
+  const openBox = (p, source = 'Screen') => {
+    if (p.storeroom_stock < 1) {
+      signal('error');
+      log('error', `There is no ${p.name} in the back room to open.`, source);
+      return;
+    }
+    if (!p.item_barcode && !p.quick_tile) {
+      setPendingLinkId(p.id);
+      chirp('notice');
+      log('info', `Scan one packet of ${p.name} to link its barcode, or choose “Move without barcode”.`, source);
+      focusScanner();
+      return;
+    }
+    moveToShelf(p, source);
+  };
+
+  const linkScan = (code, source) => {
+    const p = pendingProduct;
+    if (!p) { setPendingLinkId(null); return; }
+    if (code === p.box_barcode) {
+      signal('error');
+      log('error', `That is the box barcode. Scan the barcode on a single packet of ${p.name}.`, source);
+      return;
+    }
+    const owner = products.find((x) => x.id !== p.id && (x.box_barcode === code || x.item_barcode === code));
+    if (owner) {
+      signal('error');
+      log('error', `Barcode ${code} already belongs to ${owner.name}.`, source);
+      return;
+    }
+    moveToShelf(p, source, code);
+  };
+
+  /* --- the universal lookup engine --- */
+  const handleScan = (raw, source = 'Scanner') => {
+    const code = String(raw || '').trim();
+    if (!code) return;
+    setUnknownCode(null);
+
+    if (pendingLinkId) { linkScan(code, source); return; }
+
+    const byBox = products.find((p) => p.box_barcode === code);
+    if (byBox) { receiveBox(byBox, source); return; }
+
+    const byItem = products.find((p) => p.item_barcode === code);
+    if (byItem) {
+      if (tab === 'delivery') {
+        // Single items (a mealie-meal bag) arrive with the same barcode they sell with.
+        if (byItem.units_per_box === 1 && !byItem.box_barcode) { receiveBox(byItem, source); return; }
+        signal('error');
+        log('error', `${code} is the packet barcode of ${byItem.name}. Scan the outer box, or go to the Till to sell it.`, source);
+        return;
+      }
+      sellOne(byItem, source);
+      return;
+    }
+
+    if (tab === 'delivery') {
+      chirp('notice');
+      openDraft(code);
+      log('info', `New box barcode ${code}. Fill in Step 2 to set it up.`, source);
+      return;
+    }
+    signal('error');
+    setUnknownCode(code);
+    log('error', `Unknown barcode ${code}.`, source);
+  };
+
+  /* --- Step 2: new product profile --- */
+  const openDraft = (code = '') => {
+    setDraft(blankDraft(code));
+    setDraftErrors({});
+    setDraftKey((k) => k + 1);
+    setTab('delivery');
+    setUnknownCode(null);
+  };
+
+  const submitDraft = (e) => {
+    e.preventDefault();
+    const d = draft;
+    const errors = {};
+    const name = d.name.trim();
+    const isBox = d.kind === 'box';
+    const per = isBox ? toInt(d.units_per_box, 0) : 1;
+    const cost = toMoney(d.bulk_cost);
+    const price = toMoney(d.price);
+    const reorder = toInt(d.reorder_level, -1);
+    const boxes = toInt(d.boxes, -1);
+    const boxCode = isBox ? d.box_barcode.trim() : '';
+    const itemCode = d.item_barcode.trim();
+    const owner = (c) => products.find((p) => p.box_barcode === c || p.item_barcode === c);
+
+    if (!name) errors.name = 'Enter the product name.';
+    else if (products.some((p) => p.name.toLowerCase() === name.toLowerCase())) errors.name = 'A product with this name already exists.';
+    if (isBox && per < 1) errors.units_per_box = 'At least 1 piece per box.';
+    if (!(cost >= 0) || d.bulk_cost === '') errors.bulk_cost = isBox ? 'Enter what the supplier charges per box.' : 'Enter what the supplier charges per item.';
+    if (!(price > 0)) errors.price = 'Enter the till price for one piece.';
+    if (reorder < 0) errors.reorder_level = 'Enter 0 or more.';
+    if (boxes < 0) errors.boxes = 'Enter 0 or more.';
+    if (boxCode && owner(boxCode)) errors.box_barcode = `Already used by ${owner(boxCode).name}.`;
+    if (itemCode && owner(itemCode)) errors.item_barcode = `Already used by ${owner(itemCode).name}.`;
+    if (boxCode && itemCode && boxCode === itemCode) errors.item_barcode = 'The packet barcode must differ from the box barcode.';
+
+    setDraftErrors(errors);
+    const firstBad = Object.keys(errors)[0];
+    if (firstBad) {
+      signal('error');
+      const el = document.getElementById(`ims-${firstBad}`);
+      if (el) el.focus();
+      return;
+    }
+
+    const units = boxes * per;
+    const toShelf = d.place === 'shelf';
+    const product = normalizeProduct({
+      id: newId('p'), name, box_barcode: boxCode, item_barcode: itemCode, units_per_box: per,
+      bulk_buying_price: cost, unit_selling_price: price, reorder_level: reorder,
+      storeroom_stock: toShelf ? 0 : units, shelf_stock: toShelf ? units : 0,
+      quick_tile: d.quick_tile === null ? !itemCode && !boxCode : d.quick_tile,
+    });
+    commit(`adding ${name}`, [...products, product],
+      units > 0 ? [mkTx('DELIVERY', product, units, { cost: boxes * cost, note: `first delivery: ${plural(boxes, isBox ? 'box' : 'unit', isBox ? 'boxes' : 'units')}` })] : []);
+    log('delivery', `Set up ${name}. ${plural(units, 'unit')} put ${toShelf ? 'on the shop shelf' : 'in the back room'}.`, 'Form');
+    signal('delivery');
+    setDraft(null);
+    focusScanner();
+  };
+
+  /* --- write-offs, edits, admin --- */
+  const startWriteOff = (p) => setWriteOff({ id: p.id, qty: '1', from: p.shelf_stock > 0 ? 'shelf' : 'storeroom', reason: 'Broken', error: '' });
+
+  const confirmWriteOff = (e) => {
+    e.preventDefault();
+    const p = products.find((x) => x.id === writeOff.id);
+    if (!p) { setWriteOff(null); return; }
+    const qty = toInt(writeOff.qty, 0);
+    const fromShelf = writeOff.from === 'shelf';
+    const available = fromShelf ? p.shelf_stock : p.storeroom_stock;
+    const where = fromShelf ? 'on the shelf' : 'in the back room';
+    if (qty < 1 || qty > available) {
+      setWriteOff({ ...writeOff, error: qty < 1 ? 'Enter how many pieces to write off.' : `Only ${available} ${where}.` });
+      return;
+    }
+    const loss = qty * unitCost(p);
+    commit(`writing off ${p.name}`,
+      products.map((x) => (x.id === p.id ? {
+        ...x,
+        shelf_stock: fromShelf ? x.shelf_stock - qty : x.shelf_stock,
+        storeroom_stock: fromShelf ? x.storeroom_stock : x.storeroom_stock - qty,
+      } : x)),
+      [mkTx('LOSS', p, qty, { cost: loss, note: `${writeOff.reason}, ${where}` })]);
+    log('loss', `Wrote off ${qty} ${p.name} (${writeOff.reason.toLowerCase()}): ${fmt(loss)} loss.`);
+    chirp('loss');
+    setWriteOff(null);
+    focusScanner();
+  };
+
+  const setReorder = (p, value) =>
+    setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, reorder_level: Math.max(0, toInt(value, 0)) } : x)));
+
+  const toggleTile = (p) =>
+    setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, quick_tile: !x.quick_tile } : x)));
+
+  const deleteProduct = (p) => {
+    if (armed !== `del:${p.id}`) { setArmed(`del:${p.id}`); return; }
+    setArmed(null);
+    commit(`deleting ${p.name}`, products.filter((x) => x.id !== p.id));
+    log('info', `Deleted ${p.name}. Its sales stay in the money records.`);
+  };
+
+  const loadSample = () => {
+    commit('loading the sample shop', [...products, ...sampleShop()]);
+    log('info', 'Loaded a sample shop with 7 products.');
+    chirp('notice');
+  };
+
+  const resetAll = () => {
+    if (armed !== 'reset') { setArmed('reset'); return; }
+    setArmed(null);
+    commit('the full reset', []);
+    setTransactions([]);
+    setActivity([]);
+  };
+
+  const copyLedger = async () => {
+    const rows = [['Date', 'Time', 'Type', 'Product', 'Qty', 'Revenue', 'Cost', 'Note']].concat(
+      [...transactions].reverse().map((t) => {
+        const d = new Date(t.t);
+        return [d.toLocaleDateString(), d.toLocaleTimeString(), t.type, t.name, t.qty, t.revenue.toFixed(2), t.cost.toFixed(2), t.note || ''];
+      }),
+    );
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    try {
+      await navigator.clipboard.writeText(csv);
+      log('info', `Copied ${transactions.length} ledger rows. Paste them into Excel or Sheets.`);
+    } catch {
+      log('error', 'The browser blocked copying. Try again after tapping the page.');
+    }
+  };
+
+  /* =====================================================================
+     VIEWS
+     ===================================================================== */
+
+  const lastEvent = activity[0];
+  const eventTone = {
+    sale: 'text-emerald-700', delivery: 'text-blue-700', move: 'text-blue-700', link: 'text-blue-700',
+    loss: 'text-amber-700', error: 'text-red-700', info: 'text-slate-600',
+  };
+  const eventDot = {
+    sale: 'bg-emerald-500', delivery: 'bg-blue-500', move: 'bg-sky-400', link: 'bg-indigo-500',
+    loss: 'bg-amber-500', error: 'bg-red-500', info: 'bg-slate-400',
+  };
+
+  const renderScanner = () => {
+    const linking = Boolean(pendingProduct);
+    const onDelivery = tab === 'delivery' && !linking;
+    const label = linking
+      ? `Scan one packet of ${pendingProduct.name} to link its barcode`
+      : onDelivery
+        ? '🚚 Step 1: Scan Main Box Barcode Off Truck'
+        : 'Scan a barcode';
+    const frame = linking
+      ? 'border-amber-300 bg-amber-50'
+      : onDelivery ? 'border-blue-200 bg-blue-50' : 'bg-white shadow-sm ring-1 ring-slate-200 border-transparent';
+    return (
+      <section className={`rounded-2xl border p-4 ${frame}`}>
+        <form onSubmit={(e) => { e.preventDefault(); handleScan(scanValue, 'Scanner'); setScanValue(''); }}>
+          <label htmlFor="ims-scan" className={`mb-2 flex items-center gap-2 font-semibold ${onDelivery ? 'text-base text-blue-900 sm:text-lg' : 'text-sm text-slate-800'}`}>
+            {!onDelivery && <Icon name="scan" className="h-4 w-4" />}
+            {label}
+          </label>
+          <div className="flex gap-2">
+            <input
+              id="ims-scan"
+              ref={scannerRef}
+              value={scanValue}
+              onChange={(e) => setScanValue(e.target.value)}
+              inputMode={keyboardOn ? 'text' : 'none'}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              placeholder={linking ? 'Waiting for the packet barcode…' : 'Scan or type a code'}
+              className={`min-w-0 flex-1 rounded-lg border bg-white px-3 font-mono text-base outline-none focus:ring-2 ${onDelivery ? 'h-14 border-blue-300 focus:ring-blue-200 sm:text-lg' : 'h-12 border-slate-300 focus:border-blue-500 focus:ring-blue-100'}`}
+            />
+            <button type="button" aria-pressed={keyboardOn} title="Show the on-screen keyboard"
+              onClick={() => { setKeyboardOn((k) => !k); focusScanner(); }}
+              className={`${btn.base} ${keyboardOn ? 'bg-slate-900 text-white' : btn.plain} hidden px-3 sm:inline-flex`}>
+              <Icon name="keyboard" /><span className="sr-only">Keyboard</span>
+            </button>
+            <button type="button" aria-pressed={cameraOn} onClick={() => setCameraOn((c) => !c)}
+              className={`${btn.base} ${cameraOn ? 'bg-slate-900 text-white' : btn.plain} px-3`}>
+              <Icon name="camera" /><span className="hidden sm:inline">Camera</span>
+            </button>
+            <button type="submit" className={`${btn.base} ${onDelivery ? btn.primary : 'bg-slate-900 text-white hover:bg-slate-800'} hidden sm:inline-flex`}>Enter</button>
+          </div>
+        </form>
+        <div className="mt-2 flex min-h-[28px] flex-wrap items-center gap-x-3 gap-y-1 text-sm" aria-live="polite">
+          {linking ? (
+            <>
+              <span className="text-amber-800">Opening a box of {pendingProduct.name}. First packet scan links it for good.</span>
+              <button type="button" onClick={() => moveToShelf(pendingProduct, 'Screen')} className="font-semibold text-amber-900 underline underline-offset-2">Move without barcode</button>
+              <button type="button" onClick={() => setPendingLinkId(null)} className="text-amber-800 underline underline-offset-2">Cancel</button>
+            </>
+          ) : unknownCode ? (
+            <>
+              <span className="text-red-700">No product has the barcode <span className="font-mono">{unknownCode}</span>.</span>
+              <button type="button" onClick={() => openDraft(unknownCode)} className="font-semibold text-blue-700 underline underline-offset-2">Set it up as a new box</button>
+            </>
+          ) : lastEvent ? (
+            <span className={`${eventTone[lastEvent.kind]} truncate`}>{lastEvent.msg}</span>
+          ) : (
+            <span className="text-slate-500">Box barcodes add stock to the back room. Packet barcodes sell one from the shelf.</span>
+          )}
+          {undoStack.length > 0 && !linking && (
+            <button type="button" onClick={undo} className="ml-auto inline-flex items-center gap-1 text-slate-600 hover:text-slate-900">
+              <Icon name="undo" className="h-4 w-4" />Undo {undoStack[0].label}
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  };
+
+  const renderEmptyShop = () => (
+    <Card>
+      <div className="py-6 text-center">
+        <p className="text-base font-semibold">No products yet</p>
+        <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">Scan a box from a delivery on the Delivery tab to set up your first product, or load a sample shop to try everything out.</p>
+        <div className="mt-4 flex flex-wrap justify-center gap-2">
+          <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.primary}`}>Set up a product</button>
+          <button type="button" onClick={loadSample} className={`${btn.base} ${btn.plain}`}>Load sample shop</button>
+        </div>
+      </div>
+    </Card>
+  );
+
+  const renderTill = () => (
+    <>
+      {products.length === 0 ? renderEmptyShop() : tiles.length === 0 ? (
+        <p className="px-1 text-sm text-slate-500">Scan a packet to sell it. Goods without a barcode can get a tap button: open them on the Stock tab and turn on “Till button”.</p>
+      ) : (
+        <section>
+          <h2 className="mb-3 px-1 text-sm font-medium text-slate-500">Tap to sell</h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {tiles.map((p) => {
+              const st = statusOf(p);
+              const empty = p.shelf_stock < 1;
+              return (
+                <button key={p.id} type="button" onClick={() => sellOne(p, 'Till button')}
+                  className={`flex min-h-[112px] flex-col justify-between rounded-2xl p-4 text-left transition active:scale-[.98] ${empty ? 'bg-slate-200/60 text-slate-400' : 'bg-white shadow-sm ring-1 ring-slate-200 hover:ring-slate-300'}`}>
+                  <span className={`text-base font-semibold leading-snug ${empty ? 'text-slate-500' : 'text-slate-900'}`}>{p.name}</span>
+                  <span className="flex items-end justify-between gap-2">
+                    <span className="text-lg font-semibold tabular-nums">{fmt(p.unit_selling_price)}</span>
+                    {(empty || isLow(p)) && <span className={`text-xs font-medium ${st.tone}`}>{st.word}</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {activity.length > 0 && (
+        <section className="pt-2">
+          <h2 className="mb-2 px-1 text-sm font-medium text-slate-500">Just now</h2>
+          <ol className="divide-y divide-slate-100 rounded-2xl bg-white px-4 shadow-sm ring-1 ring-slate-200">
+            {activity.slice(0, 5).map((a) => (
+              <li key={a.id} className="flex items-start gap-3 py-3 text-sm">
+                <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${eventDot[a.kind] || 'bg-slate-400'}`} />
+                <span className="text-slate-700">{a.msg}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </>
+  );
+
+  const renderDelivery = () => {
+    const d = draft;
+    const isBox = d && d.kind === 'box';
+    const per = d ? (isBox ? Math.max(1, toInt(d.units_per_box, 1)) : 1) : 1;
+    const pieceCost = d && d.bulk_cost !== '' ? toMoney(d.bulk_cost) / per : NaN;
+    const piecePrice = d ? toMoney(d.price) : NaN;
+    const margin = piecePrice - pieceCost;
+    const set = (k) => (e) => {
+      setDraft({ ...d, [k]: e.target.value });
+      if (draftErrors[k]) setDraftErrors({ ...draftErrors, [k]: undefined });
+    };
+    const noBoxCode = products.filter((p) => !p.box_barcode && !(p.units_per_box === 1 && p.item_barcode));
+    const waitingInBack = products.filter((p) => p.storeroom_stock > 0).sort((a, b) => isLow(b) - isLow(a) || a.name.localeCompare(b.name));
+
+    return (
+      <>
+
+        {noBoxCode.length > 0 && (
+          <div className="px-1">
+            <p className="mb-2 text-sm text-slate-500">No barcode on the box? Tap to receive one:</p>
+            <div className="flex flex-wrap gap-2">
+              {noBoxCode.map((p) => (
+                <button key={p.id} type="button" onClick={() => receiveBox(p, 'Screen tap')} className={`${btn.base} ${btn.plain} min-h-[40px] px-3 font-medium`}>
+                  + {p.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {d ? (
+          <section className="rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+            <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
+              <StepTag n="2" />
+              <h2 className="text-sm font-semibold">Step 2: Set up this product</h2>
+              <button type="button" onClick={() => setDraft(null)} className="ml-auto text-sm text-slate-500 hover:text-slate-900">Cancel</button>
+            </div>
+            <form onSubmit={submitDraft} noValidate className="grid gap-4 p-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <Field label="Product name" htmlFor="ims-name" error={draftErrors.name}>
+                  <input id="ims-name" ref={draftNameRef} value={d.name} onChange={set('name')} className={inputCls(draftErrors.name)} placeholder="e.g. Maputi 50g" autoComplete="off" />
+                </Field>
+              </div>
+
+              <fieldset className="sm:col-span-2">
+                <legend className="mb-1 text-sm font-medium text-slate-700">How does it arrive?</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {[['box', 'In boxes of many', 'e.g. 24 packets in a box'], ['single', 'One piece each', 'e.g. a 10kg mealie-meal bag']].map(([k, t, s]) => (
+                    <label key={k} className={`cursor-pointer rounded-lg border p-3 ${d.kind === k ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-slate-300 hover:bg-slate-50'}`}>
+                      <input type="radio" name="kind" value={k} checked={d.kind === k} onChange={() => setDraft({ ...d, kind: k })} className="sr-only" />
+                      <span className="block text-sm font-semibold">{t}</span>
+                      <span className="block text-xs text-slate-500">{s}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              {isBox && (
+                <Field label="Box barcode" htmlFor="ims-box_barcode" error={draftErrors.box_barcode} hint="The wholesale barcode on the cardboard box.">
+                  <input id="ims-box_barcode" value={d.box_barcode} onChange={set('box_barcode')} className={`${inputCls(draftErrors.box_barcode)} font-mono`} autoComplete="off" inputMode="numeric" />
+                </Field>
+              )}
+              <Field label={isBox ? 'Packet barcode (optional)' : 'Barcode on the item (optional)'} htmlFor="ims-item_barcode" error={draftErrors.item_barcode}
+                hint={isBox ? 'Leave empty: it is linked in Step 3 when you open the first box.' : 'Scanning it on the Delivery tab receives one; on the Till it sells one.'}>
+                <input id="ims-item_barcode" value={d.item_barcode} onChange={set('item_barcode')} className={`${inputCls(draftErrors.item_barcode)} font-mono`} autoComplete="off" inputMode="numeric" />
+              </Field>
+              {isBox && (
+                <Field label="Pieces in 1 box" htmlFor="ims-units_per_box" error={draftErrors.units_per_box}>
+                  <input id="ims-units_per_box" type="number" min="1" step="1" inputMode="numeric" value={d.units_per_box} onChange={set('units_per_box')} className={inputCls(draftErrors.units_per_box)} />
+                </Field>
+              )}
+              <Field label={isBox ? 'Supplier wholesale cost per box ($)' : 'Supplier cost per item ($)'} htmlFor="ims-bulk_cost" error={draftErrors.bulk_cost}>
+                <input id="ims-bulk_cost" type="number" min="0" step="0.01" inputMode="decimal" value={d.bulk_cost} onChange={set('bulk_cost')} className={inputCls(draftErrors.bulk_cost)} placeholder="0.00" />
+              </Field>
+              <Field label="Till selling price per piece ($)" htmlFor="ims-price" error={draftErrors.price}>
+                <input id="ims-price" type="number" min="0" step="0.01" inputMode="decimal" value={d.price} onChange={set('price')} className={inputCls(draftErrors.price)} placeholder="0.00" />
+              </Field>
+              <Field label={isBox ? 'Boxes in this delivery' : 'Pieces in this delivery'} htmlFor="ims-boxes" error={draftErrors.boxes}>
+                <input id="ims-boxes" type="number" min="0" step="1" inputMode="numeric" value={d.boxes} onChange={set('boxes')} className={inputCls(draftErrors.boxes)} />
+              </Field>
+
+              <details className="group sm:col-span-2" open={Boolean(draftErrors.reorder_level)}>
+                <summary className="cursor-pointer list-none text-sm font-medium text-blue-700 [&::-webkit-details-marker]:hidden">
+                  <span className="group-open:hidden">More options</span><span className="hidden group-open:inline">Fewer options</span>
+                </summary>
+                <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                  <Field label="Warn me when the shelf has fewer than" htmlFor="ims-reorder_level" error={draftErrors.reorder_level}>
+                    <input id="ims-reorder_level" type="number" min="0" step="1" inputMode="numeric" value={d.reorder_level} onChange={set('reorder_level')} className={inputCls(draftErrors.reorder_level)} />
+                  </Field>
+                  <Field label="Put this delivery" htmlFor="ims-place">
+                    <select id="ims-place" value={d.place} onChange={set('place')} className={inputCls(false)}>
+                      <option value="storeroom">In the back room</option>
+                      <option value="shelf">Straight on the shop shelf</option>
+                    </select>
+                  </Field>
+                  <label className="flex items-center gap-3 sm:col-span-2">
+                    <input type="checkbox" className="h-5 w-5 accent-blue-600"
+                      checked={d.quick_tile === null ? !d.item_barcode.trim() && !(isBox && d.box_barcode.trim()) : d.quick_tile}
+                      onChange={(e) => setDraft({ ...d, quick_tile: e.target.checked })} />
+                    <span className="text-sm">Give it a tap button on the till (for goods sold without scanning)</span>
+                  </label>
+                </div>
+              </details>
+
+              <div className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-slate-700 sm:col-span-2" aria-live="polite">
+                {Number.isFinite(pieceCost) && Number.isFinite(piecePrice) && piecePrice > 0 ? (
+                  margin < 0
+                    ? <span className="text-red-700">You lose <b className="tabular-nums">{fmt(-margin)}</b> on every piece at this price.</span>
+                    : <>You make <b className="tabular-nums text-emerald-700">{fmt(margin)}</b> on every piece sold.</>
+                ) : 'Fill in the cost and price to see what you make on each piece.'}
+              </div>
+
+              <div className="flex gap-2 sm:col-span-2">
+                <button type="submit" className={`${btn.base} ${btn.primary} flex-1 sm:flex-none`}>Save product and receive stock</button>
+              </div>
+            </form>
+          </section>
+        ) : (
+          <p className="flex items-start gap-3 px-1 text-sm text-slate-500">
+            <StepTag n="2" />
+            <span className="pt-0.5">A box you have never had before opens a short setup form here.{' '}
+              <button type="button" onClick={() => openDraft('')} className="font-medium text-blue-700 underline underline-offset-2">Set one up by hand</button>
+            </span>
+          </p>
+        )}
+
+        <section className="rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+          <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
+            <StepTag n="3" />
+            <h2 className="text-sm font-semibold">Step 3: Open Box &amp; Move to Shelf</h2>
+          </div>
+          {waitingInBack.length === 0 ? (
+            <p className="p-4 text-sm text-slate-500">Nothing is waiting in the back room.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {waitingInBack.map((p) => {
+                const waiting = pendingLinkId === p.id;
+                return (
+                  <li key={p.id} className={`flex items-center gap-3 px-4 py-3 ${waiting ? 'bg-amber-50' : ''}`}>
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-2 font-medium">{isLow(p) && <AlertDot />}<span className="truncate">{p.name}</span></p>
+                      <p className="text-sm text-slate-500">{waiting ? 'Scan one packet now to link it' : `${describeBack(p)} waiting`}</p>
+                    </div>
+                    <button type="button" disabled={waiting} onClick={() => openBox(p)} className={`${btn.base} ${btn.plain} shrink-0`}>
+                      {waiting ? 'Scanning…' : p.units_per_box > 1 ? 'Open box' : 'To shelf'}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </>
+    );
+  };
+
+  const renderStock = () => {
+    const q = search.trim().toLowerCase();
+    const shown = products
+      .filter((p) => (!lowOnly || isLow(p)) && (!q || [p.name, p.box_barcode, p.item_barcode].some((s) => s.toLowerCase().includes(q))))
+      .sort((a, b) => (isLow(b) - isLow(a)) || a.name.localeCompare(b.name));
+    return (
+      <>
+        {products.length === 0 ? renderEmptyShop() : (
+          <>
+            <div className="flex items-center gap-2">
+              <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a product"
+                className="h-11 min-w-0 flex-1 rounded-xl border-0 bg-white px-4 text-base shadow-sm outline-none ring-1 ring-slate-200 focus:ring-2 focus:ring-blue-400 sm:text-sm" />
+              {lowItems.length > 0 && (
+                <button type="button" aria-pressed={lowOnly} onClick={() => setLowOnly((v) => !v)}
+                  className={`${btn.base} rounded-xl ${lowOnly ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 shadow-sm ring-1 ring-slate-200'}`}>
+                  Running low
+                </button>
+              )}
+              <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.primary} rounded-xl`}>Add</button>
+            </div>
+            <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+              {shown.map((p) => {
+                const st = statusOf(p);
+                return (
+                  <li key={p.id} className={isLow(p) ? 'ims-row-alert' : ''}>
+                    <button type="button" onClick={() => setDetailId(p.id)} className="flex min-h-[60px] w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50/70">
+                      {isLow(p) && <AlertDot />}
+                      <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
+                      <span className={`text-sm ${st.tone}`}>{st.word}</span>
+                      <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                    </button>
+                  </li>
+                );
+              })}
+              {shown.length === 0 && <li className="p-6 text-center text-sm text-slate-500">Nothing matches.</li>}
+            </ul>
+          </>
+        )}
+      </>
+    );
+  };
+
+  const renderDetail = () => {
+    const p = products.find((x) => x.id === detailId);
+    if (!p) return null;
+    const row = (label, value) => (
+      <div className="flex items-center justify-between gap-4 py-3">
+        <dt className="text-slate-500">{label}</dt>
+        <dd className="text-right font-medium tabular-nums">{value}</dd>
+      </div>
+    );
+    return (
+      <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setDetailId(null); }}>
+        <div role="dialog" aria-modal="true" aria-labelledby="pd-title"
+          className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+          <div className="flex items-start gap-3">
+            <div className="min-w-0 flex-1">
+              <h2 id="pd-title" className="text-lg font-semibold">{p.name}</h2>
+              <p className={`text-sm ${statusOf(p).tone}`}>{isLow(p) ? 'Running low on the shelf' : statusOf(p).word}</p>
+            </div>
+            <button type="button" onClick={() => setDetailId(null)} className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Close"><Icon name="close" /></button>
+          </div>
+          <dl className="mt-3 divide-y divide-slate-100 text-sm">
+            {row('On the shelf', p.shelf_stock)}
+            {row('In the back room', describeBack(p))}
+            {row('Sells for', fmt(p.unit_selling_price))}
+            {row('Costs you', `${fmt(unitCost(p))} each`)}
+            <div className="flex items-center justify-between gap-4 py-3">
+              <dt><label htmlFor="pd-reorder" className="text-slate-500">Warn me below</label></dt>
+              <dd>
+                <input id="pd-reorder" type="number" min="0" step="1" inputMode="numeric" value={p.reorder_level} onChange={(e) => setReorder(p, e.target.value)}
+                  className="h-10 w-20 rounded-lg border border-slate-300 px-2 text-right text-base tabular-nums outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4 py-3">
+              <dt className="text-slate-500">Till button</dt>
+              <dd>
+                <button type="button" role="switch" aria-checked={p.quick_tile} onClick={() => toggleTile(p)}
+                  className={`relative h-7 w-12 rounded-full transition ${p.quick_tile ? 'bg-blue-600' : 'bg-slate-300'}`}>
+                  <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${p.quick_tile ? 'left-6' : 'left-1'}`} />
+                  <span className="sr-only">Show a tap button on the till</span>
+                </button>
+              </dd>
+            </div>
+          </dl>
+          {(p.box_barcode || p.item_barcode) && (
+            <p className="mt-1 font-mono text-xs text-slate-400">{[p.box_barcode && `box ${p.box_barcode}`, p.item_barcode && `packet ${p.item_barcode}`].filter(Boolean).join(' · ')}</p>
+          )}
+          <div className="mt-5 grid gap-2">
+            <button type="button" disabled={p.storeroom_stock < 1} onClick={() => { setDetailId(null); openBox(p); }} className={`${btn.base} ${btn.primary}`}>
+              {p.storeroom_stock < 1 ? 'Nothing in the back room' : p.units_per_box > 1 ? 'Open a box onto the shelf' : 'Move one to the shelf'}
+            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" disabled={p.storeroom_stock + p.shelf_stock < 1} onClick={() => { setDetailId(null); startWriteOff(p); }} className={`${btn.base} ${btn.plain}`}>Write off</button>
+              <button type="button" onClick={() => { if (armed === `del:${p.id}`) setDetailId(null); deleteProduct(p); }}
+                className={`${btn.base} ${armed === `del:${p.id}` ? 'bg-red-600 text-white' : btn.danger}`}>
+                {armed === `del:${p.id}` ? 'Tap to delete' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderMoney = () => {
+    const lossy = finance.net < 0;
+    return (
+      <>
+        <section className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+          <p className="text-sm text-slate-500">{lossy ? 'Loss so far' : 'Profit so far'}</p>
+          <p className={`mt-1 text-4xl font-semibold tracking-tight tabular-nums ${lossy ? 'text-red-600' : 'text-slate-900'}`}>{fmt(Math.abs(finance.net))}</p>
+          <p className="mt-3 max-w-prose text-sm leading-relaxed text-slate-600">
+            {finance.revenue > 0 || finance.loss > 0 ? (
+              <>You took in {fmt(finance.revenue)}. The goods you sold cost {fmt(finance.cogs)}{finance.loss > 0 ? <>, and {fmt(finance.loss)} was written off as broken or spoiled</> : null}.</>
+            ) : 'Nothing sold yet. Every sale adds to this.'}
+          </p>
+        </section>
+
+        <details className="group rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            Full breakdown
+            <svg viewBox="0 0 24 24" className="h-4 w-4 text-slate-400 transition group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </summary>
+          <div className="space-y-6 border-t border-slate-100 px-5 py-5">
+            <dl className="divide-y divide-slate-100 text-sm">
+              {[
+                ['Gross revenue', finance.revenue],
+                ['Cost of goods sold (COGS)', finance.cogs],
+                ['Written off (spoiled, broken)', finance.loss],
+                [lossy ? 'Net loss' : 'Net profit', finance.net],
+                ['Stock on hand, at cost', finance.stockValue],
+                ['Spent on deliveries', finance.bought],
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-4 py-2.5"><dt className="text-slate-500">{k}</dt><dd className="font-medium tabular-nums">{fmt(v)}</dd></div>
+              ))}
+            </dl>
+
+            {finance.rows.length > 0 && (
+              <div>
+                <h3 className="mb-2 text-sm font-medium">By product</h3>
+                <ul className="divide-y divide-slate-100 text-sm">
+                  {finance.rows.map((r) => {
+                    const profit = r.revenue - r.cogs - r.loss;
+                    return (
+                      <li key={r.id} className="flex justify-between gap-4 py-2.5">
+                        <span className="min-w-0 truncate">{r.name}</span>
+                        <span className={`tabular-nums ${profit < 0 ? 'text-red-600' : 'text-slate-700'}`}>{fmt(profit)}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
+            {transactions.length > 0 && (
+              <div>
+                <h3 className="mb-2 text-sm font-medium">Every movement</h3>
+                <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto text-sm">
+                  {transactions.slice(0, 100).map((t) => (
+                    <li key={t.id} className="flex items-baseline gap-3 py-2">
+                      <span className="w-12 shrink-0 text-xs tabular-nums text-slate-400">{clock(t.t)}</span>
+                      <span className="min-w-0 flex-1 truncate">{{ SALE: 'Sold', DELIVERY: 'Received', LOSS: 'Wrote off', MOVE: 'Shelved' }[t.type]} {t.qty} {t.name}</span>
+                      <span className="shrink-0 tabular-nums text-slate-500">{t.type === 'SALE' ? `+${fmt(t.revenue)}` : t.type === 'LOSS' ? `−${fmt(t.cost)}` : ''}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={copyLedger} disabled={!transactions.length} className={`${btn.base} ${btn.plain}`}>Copy for Excel</button>
+              <button type="button" onClick={resetAll} className={`${btn.base} ${armed === 'reset' ? 'bg-red-600 text-white' : btn.danger}`}>
+                {armed === 'reset' ? 'Tap again to erase everything' : 'Erase all data'}
+              </button>
+            </div>
+          </div>
+        </details>
+      </>
+    );
+  };
+
+  const woProduct = writeOff && products.find((p) => p.id === writeOff.id);
+  const woQty = writeOff ? Math.max(0, toInt(writeOff.qty, 0)) : 0;
+
+  /* =====================================================================
+     LAYOUT
+     ===================================================================== */
+  return (
+    <div className="min-h-screen bg-slate-100 text-slate-900 antialiased [-webkit-tap-highlight-color:transparent]">
+      <style>{CSS}</style>
+
+      {flash && (
+        <div key={flash.key} aria-hidden="true"
+          className={`ims-flash pointer-events-none fixed inset-0 z-50 border-8 ${flash.tone === 'blue' ? 'border-blue-500' : flash.tone === 'green' ? 'border-emerald-500' : 'border-red-500'}`} />
+      )}
+
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-4xl items-center gap-3 px-4 py-2.5">
+          <svg viewBox="0 0 24 24" className="h-6 w-6 shrink-0" aria-hidden="true">
+            <rect x="2" y="2" width="9.5" height="9.5" rx="1.5" fill="#2563eb" />
+            <rect x="12.5" y="2" width="9.5" height="9.5" rx="1.5" fill="#3b82f6" />
+            <rect x="2" y="12.5" width="9.5" height="9.5" rx="1.5" fill="#60a5fa" />
+            <rect x="12.5" y="12.5" width="9.5" height="9.5" rx="1.5" fill="#93c5fd" />
+          </svg>
+          <div className="min-w-0">
+            <p className="text-base font-bold leading-tight">Octavious</p>
+          </div>
+          <nav className="ml-auto hidden gap-1 md:flex" aria-label="Sections">
+            {TABS.map((t) => (
+              <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined}
+                className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3 text-sm font-semibold transition ${tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+                <Icon name={t.icon} className="h-4 w-4" />{t.label}
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        {lowItems.length > 0 && !bannerHidden && (
+          <div className="border-t border-amber-200 bg-amber-100 shadow-sm" role="alert">
+            <div className="mx-auto flex max-w-4xl items-center gap-3 px-4 py-2 text-sm text-amber-950">
+              <Icon name="alert" className="h-5 w-5 shrink-0 text-amber-700" />
+              <p className="min-w-0 flex-1 truncate">
+                <b>Running low:</b> {lowItems.slice(0, 4).map((p) => p.name).join(', ')}{lowItems.length > 4 ? '…' : ''}
+              </p>
+              <button type="button" onClick={() => { setTab('stock'); setLowOnly(true); }} className="shrink-0 rounded-md px-2 py-1 font-semibold text-amber-900 underline underline-offset-2 hover:bg-amber-200">View</button>
+              <button type="button" onClick={() => setBannerHidden(true)} className="shrink-0 rounded-md p-1 text-amber-800 hover:bg-amber-200" aria-label="Hide warning">
+                <Icon name="close" className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+      </header>
+
+      <main className="mx-auto max-w-4xl px-4 pb-28 pt-5 md:pb-12">
+        <div className="space-y-5">
+          {renderScanner()}
+          {cameraOn && <CameraScanner products={products} onCode={(c) => handleScan(c, 'Camera')} onClose={() => setCameraOn(false)} />}
+          {tab === 'till' && renderTill()}
+          {tab === 'delivery' && renderDelivery()}
+          {tab === 'stock' && renderStock()}
+          {tab === 'money' && renderMoney()}
+        </div>
+      </main>
+
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Sections">
+        {TABS.map((t) => (
+          <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined}
+            className={`relative flex min-h-[60px] flex-col items-center justify-center gap-1 text-xs font-semibold ${tab === t.id ? 'text-blue-700' : 'text-slate-500'}`}>
+            <Icon name={t.icon} />
+            {t.label}
+            {t.id === 'stock' && lowItems.length > 0 && (
+              <span className="absolute right-[calc(50%-22px)] top-2 h-2 w-2 rounded-full bg-red-600" />
+            )}
+          </button>
+        ))}
+      </nav>
+
+      {detailId && renderDetail()}
+
+      {writeOff && woProduct && (
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>
+          <form role="dialog" aria-modal="true" aria-labelledby="wo-title" onSubmit={confirmWriteOff}
+            className="w-full max-w-md rounded-t-2xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl sm:pb-5">
+            <h2 id="wo-title" className="text-lg font-bold">Write off {woProduct.name}</h2>
+            <p className="mt-1 text-sm text-slate-600">For broken, expired or spoiled stock. It leaves the count and its cost goes into the money records as a loss.</p>
+            <div className="mt-4 grid gap-4">
+              <fieldset>
+                <legend className="mb-1 text-sm font-medium text-slate-700">Take it from</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {[['shelf', 'Shop shelf', woProduct.shelf_stock], ['storeroom', 'Back room', woProduct.storeroom_stock]].map(([k, t, n]) => (
+                    <label key={k} className={`cursor-pointer rounded-lg border p-3 ${writeOff.from === k ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-slate-300'} ${n < 1 ? 'opacity-50' : ''}`}>
+                      <input type="radio" name="from" className="sr-only" checked={writeOff.from === k} disabled={n < 1} onChange={() => setWriteOff({ ...writeOff, from: k, error: '' })} />
+                      <span className="block text-sm font-semibold">{t}</span>
+                      <span className="block text-xs tabular-nums text-slate-500">{n} there</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Pieces" htmlFor="wo-qty" error={writeOff.error}>
+                  <input id="wo-qty" type="number" min="1" step="1" inputMode="numeric" autoFocus value={writeOff.qty}
+                    onChange={(e) => setWriteOff({ ...writeOff, qty: e.target.value, error: '' })} className={inputCls(writeOff.error)} />
+                </Field>
+                <Field label="Reason" htmlFor="wo-reason">
+                  <select id="wo-reason" value={writeOff.reason} onChange={(e) => setWriteOff({ ...writeOff, reason: e.target.value })} className={inputCls(false)}>
+                    {['Broken', 'Expired', 'Spoiled', 'Stolen', 'Other'].map((r) => <option key={r}>{r}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                Loss recorded: <b className="tabular-nums">{fmt(woQty * unitCost(woProduct))}</b> ({woQty} × {fmt(unitCost(woProduct))} cost)
+              </p>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setWriteOff(null)} className={`${btn.base} ${btn.plain}`}>Cancel</button>
+              <button type="submit" className={`${btn.base} bg-amber-600 text-white hover:bg-amber-700`}>Write off</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
