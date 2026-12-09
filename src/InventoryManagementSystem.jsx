@@ -16,6 +16,8 @@ const KEYS = {
   products: 'vibe_inventory_products',
   tx: 'vibe_inventory_tx_log',
   log: 'vibe_inventory_activity',
+  welcomed: 'vibe_inventory_welcomed',
+  demo: 'vibe_inventory_demo',
 };
 
 /* ---------- small helpers ---------- */
@@ -218,6 +220,7 @@ const ICONS = {
   alert: 'M12 3l10 18H2L12 3zM12 10v4M12 17v.01',
   close: 'M6 6l12 12M18 6L6 18',
   undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.01',
 };
 
 function Icon({ name, className = 'h-5 w-5' }) {
@@ -429,11 +432,19 @@ function CameraScanner({ onCode, products, onClose }) {
    ===================================================================== */
 
 const TABS = [
-  { id: 'till', label: 'Till', icon: 'till' },
-  { id: 'delivery', label: 'Delivery', icon: 'truck' },
+  { id: 'till', label: 'Sell', icon: 'till' },
+  { id: 'delivery', label: 'Receive', icon: 'truck' },
   { id: 'stock', label: 'Stock', icon: 'boxes' },
   { id: 'money', label: 'Money', icon: 'money' },
 ];
+
+// What each screen is for, in one plain sentence.
+const INTRO = {
+  till: ['Sell', 'Scan the barcode on an item, or tap its button. Each one sold comes off your stock.'],
+  delivery: ['Receive stock', 'When a delivery arrives, scan each box. A new product is set up once, then remembered.'],
+  stock: ['My stock', 'Everything you have. Red means running low. Tap a product to see more or make changes.'],
+  money: ['Money', 'What you have made from sales, after the cost of the goods.'],
+};
 
 const blankDraft = (code = '') => ({
   name: '',
@@ -473,6 +484,8 @@ export default function InventoryManagementSystem() {
   const [bannerHidden, setBannerHidden] = useState(false);
   const [armed, setArmed] = useState(null); // two-tap confirmation key
   const [detailId, setDetailId] = useState(null); // product sheet with the full numbers
+  const [showGuide, setShowGuide] = useState(() => !loadJSON(KEYS.welcomed, false));
+  const [isDemo, setIsDemo] = useState(() => loadJSON(KEYS.demo, false) === true);
   const scannerRef = useRef(null);
   const draftNameRef = useRef(null);
 
@@ -494,7 +507,8 @@ export default function InventoryManagementSystem() {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  useScannerAutofocus(scannerRef, !writeOff && !detailId);
+  useScannerAutofocus(scannerRef, !writeOff && !detailId && !showGuide);
+  useEffect(() => saveJSON(KEYS.demo, isDemo), [isDemo]);
 
   useEffect(() => {
     if (!armed) return undefined;
@@ -669,7 +683,7 @@ export default function InventoryManagementSystem() {
         // Single items (a mealie-meal bag) arrive with the same barcode they sell with.
         if (byItem.units_per_box === 1 && !byItem.box_barcode) { receiveBox(byItem, source); return; }
         signal('error');
-        log('error', `${code} is the packet barcode of ${byItem.name}. Scan the outer box, or go to the Till to sell it.`, source);
+        log('error', `${code} is the packet barcode of ${byItem.name}. Scan the outer box, or go to Sell to sell it.`, source);
         return;
       }
       sellOne(byItem, source);
@@ -789,10 +803,30 @@ export default function InventoryManagementSystem() {
     log('info', `Deleted ${p.name}. Its sales stay in the money records.`);
   };
 
+  const closeGuide = () => {
+    saveJSON(KEYS.welcomed, true);
+    setShowGuide(false);
+    focusScanner();
+  };
+
   const loadSample = () => {
-    commit('loading the sample shop', [...products, ...sampleShop()]);
-    log('info', 'Loaded a sample shop with 7 products.');
+    commit('loading the examples', [...products, ...sampleShop()]);
+    setIsDemo(true);
+    setTab('till');
+    log('info', 'Added 7 example products. Try tapping “Bread loaf” to sell one.');
     chirp('notice');
+    closeGuide();
+  };
+
+  const clearExamples = () => {
+    setProducts([]);
+    setTransactions([]);
+    setActivity([]);
+    setUndoStack([]);
+    setIsDemo(false);
+    setPendingLinkId(null);
+    setTab('delivery');
+    log('info', 'Examples cleared. Scan the first box of a delivery to add your own product.');
   };
 
   const resetAll = () => {
@@ -801,6 +835,7 @@ export default function InventoryManagementSystem() {
     commit('the full reset', []);
     setTransactions([]);
     setActivity([]);
+    setIsDemo(false);
   };
 
   const copyLedger = async () => {
@@ -839,8 +874,8 @@ export default function InventoryManagementSystem() {
     const label = linking
       ? `Scan one packet of ${pendingProduct.name} to link its barcode`
       : onDelivery
-        ? '🚚 Step 1: Scan Main Box Barcode Off Truck'
-        : 'Scan a barcode';
+        ? '🚚 Step 1: Scan the barcode on the box that arrived'
+        : 'Scan or type a barcode';
     const frame = linking
       ? 'border-amber-300 bg-amber-50'
       : onDelivery ? 'border-blue-200 bg-blue-50' : 'bg-white shadow-sm ring-1 ring-slate-200 border-transparent';
@@ -893,7 +928,9 @@ export default function InventoryManagementSystem() {
           ) : lastEvent ? (
             <span className={`${eventTone[lastEvent.kind]} truncate`}>{lastEvent.msg}</span>
           ) : (
-            <span className="text-slate-500">Box barcodes add stock to the back room. Packet barcodes sell one from the shelf.</span>
+            <span className="text-slate-500">{onDelivery
+              ? 'No scanner? Type the number under the barcode and press Enter.'
+              : 'No scanner? Type the number under the barcode and press Enter, or tap the camera.'}</span>
           )}
           {undoStack.length > 0 && !linking && (
             <button type="button" onClick={undo} className="ml-auto inline-flex items-center gap-1 text-slate-600 hover:text-slate-900">
@@ -906,22 +943,72 @@ export default function InventoryManagementSystem() {
   };
 
   const renderEmptyShop = () => (
-    <Card>
-      <div className="py-6 text-center">
-        <p className="text-base font-semibold">No products yet</p>
-        <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">Scan a box from a delivery on the Delivery tab to set up your first product, or load a sample shop to try everything out.</p>
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
-          <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.primary}`}>Set up a product</button>
-          <button type="button" onClick={loadSample} className={`${btn.base} ${btn.plain}`}>Load sample shop</button>
+    <section className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-slate-200">
+      <p className="text-lg font-semibold">Your shop is empty</p>
+      <p className="mx-auto mt-1 max-w-md text-slate-600">Start by adding the stock you have. Or try it first with example products. You can clear them later.</p>
+      <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
+        <button type="button" onClick={() => { setTab('delivery'); openDraft(''); }} className={`${btn.base} ${btn.primary}`}>Add my first product</button>
+        <button type="button" onClick={loadSample} className={`${btn.base} ${btn.plain}`}>Try with examples</button>
+      </div>
+    </section>
+  );
+
+  const renderIntro = () => (
+    <div className="px-1">
+      <h1 className="text-2xl font-semibold tracking-tight">{INTRO[tab][0]}</h1>
+      <p className="mt-1 text-slate-600">{INTRO[tab][1]}</p>
+      {(tab === 'stock' || tab === 'money') && undoStack.length > 0 && (
+        <button type="button" onClick={undo} className="mt-2 inline-flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900">
+          <Icon name="undo" className="h-4 w-4" />Undo {undoStack[0].label}
+        </button>
+      )}
+    </div>
+  );
+
+  const renderGuide = () => {
+    const steps = [
+      ['truck', 'When stock arrives', 'Go to Receive and scan the box. Octavious adds it to your stock.'],
+      ['till', 'When you sell', 'Go to Sell and scan the item, or tap its button. One comes off your stock.'],
+      ['alert', 'When something runs low', 'A yellow bar at the top tells you what to reorder.'],
+    ];
+    const fresh = products.length === 0;
+    return (
+      <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4">
+        <div role="dialog" aria-modal="true" aria-labelledby="guide-title"
+          className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
+          <h2 id="guide-title" className="text-2xl font-semibold tracking-tight">Welcome to Octavious</h2>
+          <p className="mt-2 text-slate-600">It keeps count of everything in your shop, so you always know what you have, what sold, and what to reorder.</p>
+          <ol className="mt-5 space-y-4">
+            {steps.map(([icon, title, text], i) => (
+              <li key={title} className="flex gap-4">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><Icon name={icon} className="h-6 w-6" /></span>
+                <div>
+                  <p className="font-semibold">{i + 1}. {title}</p>
+                  <p className="text-sm text-slate-600">{text}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-5 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">A USB or Bluetooth barcode scanner works straight away. No scanner? Type the number printed under the barcode.</p>
+          <div className="mt-6 grid gap-2">
+            {fresh ? (
+              <>
+                <button type="button" onClick={loadSample} className={`${btn.base} ${btn.primary}`}>Try it with example products</button>
+                <button type="button" onClick={() => { closeGuide(); setTab('delivery'); }} className={`${btn.base} ${btn.plain}`}>Start with my own products</button>
+              </>
+            ) : (
+              <button type="button" onClick={closeGuide} className={`${btn.base} ${btn.primary}`}>Got it</button>
+            )}
+          </div>
         </div>
       </div>
-    </Card>
-  );
+    );
+  };
 
   const renderTill = () => (
     <>
       {products.length === 0 ? renderEmptyShop() : tiles.length === 0 ? (
-        <p className="px-1 text-sm text-slate-500">Scan a packet to sell it. Goods without a barcode can get a tap button: open them on the Stock tab and turn on “Till button”.</p>
+        <p className="px-1 text-sm text-slate-500">Scan an item to sell it. Goods without a barcode can get a button here: open them on the Stock screen and turn on “Till button”.</p>
       ) : (
         <section>
           <h2 className="mb-3 px-1 text-sm font-medium text-slate-500">Tap to sell</h2>
@@ -1088,7 +1175,10 @@ export default function InventoryManagementSystem() {
         <section className="rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
           <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
             <StepTag n="3" />
-            <h2 className="text-sm font-semibold">Step 3: Open Box &amp; Move to Shelf</h2>
+            <div>
+              <h2 className="text-sm font-semibold">Step 3: Put stock on the shelf</h2>
+              <p className="text-xs text-slate-500">When you open a box in the shop, tap it here so the count stays right.</p>
+            </div>
           </div>
           {waitingInBack.length === 0 ? (
             <p className="p-4 text-sm text-slate-500">Nothing is waiting in the back room.</p>
@@ -1323,6 +1413,9 @@ export default function InventoryManagementSystem() {
           <div className="min-w-0">
             <p className="text-base font-bold leading-tight">Octavious</p>
           </div>
+          <button type="button" onClick={() => setShowGuide(true)} className="order-last ml-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 md:ml-1" aria-label="How it works">
+            <Icon name="help" className="h-5 w-5" /><span className="hidden sm:inline">How it works</span>
+          </button>
           <nav className="ml-auto hidden gap-1 md:flex" aria-label="Sections">
             {TABS.map((t) => (
               <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined}
@@ -1351,7 +1444,14 @@ export default function InventoryManagementSystem() {
 
       <main className="mx-auto max-w-4xl px-4 pb-28 pt-5 md:pb-12">
         <div className="space-y-5">
-          {renderScanner()}
+          {isDemo && products.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-900 ring-1 ring-blue-100">
+              <span className="flex-1">These are example products.</span>
+              <button type="button" onClick={clearExamples} className="font-semibold underline underline-offset-2">Clear them and start my shop</button>
+            </div>
+          )}
+          {renderIntro()}
+          {(tab === 'till' || tab === 'delivery' || pendingLinkId) && products.length + (tab === 'delivery' ? 1 : 0) > 0 && renderScanner()}
           {cameraOn && <CameraScanner products={products} onCode={(c) => handleScan(c, 'Camera')} onClose={() => setCameraOn(false)} />}
           {tab === 'till' && renderTill()}
           {tab === 'delivery' && renderDelivery()}
@@ -1374,6 +1474,7 @@ export default function InventoryManagementSystem() {
       </nav>
 
       {detailId && renderDetail()}
+      {showGuide && renderGuide()}
 
       {writeOff && woProduct && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>
