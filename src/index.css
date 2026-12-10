@@ -26,13 +26,12 @@ input, textarea { caret-color: #0067c0; }
   .w11-bloom { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
   .w11-win {
     min-height: 100vh; display: flex; flex-direction: column;
-    background: rgba(243, 246, 251, 0.55);
+    background: rgba(243, 246, 251, 0.84);
   }
   .w11-tbar {
     position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px;
     height: 48px; padding: 0 8px 0 16px;
     background: rgba(243, 246, 251, 0.82); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6);
-    border-bottom: 1px solid var(--stroke);
   }
   .w11-side { display: none; }
   .w11-sheet {
@@ -87,6 +86,6 @@ input, textarea { caret-color: #0067c0; }
   .w11-input::placeholder { color: #666; }
   .w11-bottomnav {
     background: rgba(243, 246, 251, 0.86); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6);
-    border-top: 1px solid var(--stroke);
+    box-shadow: 0 -8px 24px rgba(0, 40, 100, 0.06);
   }
 }

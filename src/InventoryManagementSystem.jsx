@@ -997,14 +997,14 @@ export default function InventoryManagementSystem() {
               <button type="button" onClick={() => openDraft(unknownCode)} className="font-semibold text-blue-700 underline underline-offset-2">Set it up as a new box</button>
             </>
           ) : lastEvent ? (
-            <span className={`${eventTone[lastEvent.kind]} truncate`}>{lastEvent.msg}</span>
+            <span className={eventTone[lastEvent.kind]}>{lastEvent.msg}</span>
           ) : (
             <span className="text-slate-500">{onDelivery
               ? 'No scanner? Type the number under the barcode and press Enter.'
               : 'No scanner? Type the number under the barcode and press Enter, or tap the camera.'}</span>
           )}
           {undoStack.length > 0 && !linking && (
-            <button type="button" onClick={undo} className="ml-auto inline-flex items-center gap-1 text-slate-600 hover:text-slate-900">
+            <button type="button" onClick={undo} className="inline-flex min-h-[32px] items-center gap-1 font-medium text-blue-700">
               <Icon name="undo" className="h-4 w-4" />Undo {undoStack[0].label}
             </button>
           )}
@@ -1052,8 +1052,8 @@ export default function InventoryManagementSystem() {
         ) : (
           <section className="py-2">
             <div className="flex items-center gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700"><Icon name="alert" className="h-6 w-6" /></span>
-              <p className="text-xl font-semibold">{attention.length === 1 ? '1 thing needs your attention' : `${attention.length} things need your attention`}</p>
+              <Icon name="alert" className="h-6 w-6 shrink-0 text-amber-700" />
+              <p className="text-xl font-semibold leading-snug">{attention.length === 1 ? '1 thing needs your attention' : `${attention.length} things need your attention`}</p>
             </div>
             <ul className="mt-3">
               {attention.map(({ p, text, act }) => (
@@ -1115,11 +1115,11 @@ export default function InventoryManagementSystem() {
           <p className="mt-2 text-slate-600">It keeps count of everything in your shop, so you always know what you have, what sold, and what to reorder.</p>
           <label htmlFor="guide-name" className="mt-5 block text-sm font-medium text-slate-700">What should we call you?</label>
           <input id="guide-name" value={userName} onChange={(e) => setUserName(e.target.value)} placeholder="Your first name" autoComplete="given-name"
-            className="mt-1 h-12 w-full rounded-lg border border-slate-300 px-4 text-base outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+            className="w11-input mt-1 h-12 w-full px-4 text-base" />
           <ol className="mt-5 space-y-4">
             {steps.map(([icon, title, text], i) => (
               <li key={title} className="flex gap-4">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700"><Icon name={icon} className="h-6 w-6" /></span>
+                <Icon name={icon} className="mt-0.5 h-6 w-6 shrink-0 text-blue-700" />
                 <div>
                   <p className="font-semibold">{i + 1}. {title}</p>
                   <p className="text-sm text-slate-600">{text}</p>
@@ -1127,7 +1127,7 @@ export default function InventoryManagementSystem() {
               </li>
             ))}
           </ol>
-          <p className="mt-5 rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600">A USB or Bluetooth barcode scanner works straight away. No scanner? Type the number printed under the barcode.</p>
+          <p className="mt-5 text-sm text-slate-600">A USB or Bluetooth barcode scanner works straight away. No scanner? Type the number printed under the barcode.</p>
           <div className="mt-6 grid gap-2">
             {fresh ? (
               <>
@@ -1150,17 +1150,19 @@ export default function InventoryManagementSystem() {
       ) : (
         <section>
           <h2 className="mb-3 text-sm font-medium text-slate-500">Tap to sell</h2>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid gap-x-10 sm:grid-cols-2">
             {tiles.map((p) => {
               const st = statusOf(p);
               const empty = p.shelf_stock < 1;
               return (
                 <button key={p.id} type="button" onClick={() => sellOne(p, 'Till button')}
-                  className={`flex min-h-[72px] flex-col justify-between gap-1 py-3 text-left transition active:opacity-60 ${empty ? 'text-slate-400' : 'hover:text-blue-700'}`}>
-                  <span className={`text-base font-semibold leading-snug ${empty ? 'text-slate-500' : 'text-slate-900'}`}>{p.name}</span>
-                  <span className="flex items-end justify-between gap-2">
-                    <span className="text-lg font-semibold tabular-nums">{fmt(p.unit_selling_price)}</span>
-                    {(empty || isLow(p)) && <span className={`text-xs font-medium ${st.tone}`}>{st.word}</span>}
+                  className="flex min-h-[60px] items-center gap-3 py-2 text-left transition active:opacity-60">
+                  <span className="min-w-0 flex-1">
+                    <span className={`block font-semibold leading-snug ${empty ? 'text-slate-500' : 'text-slate-900'}`}>{p.name}</span>
+                    {(empty || isLow(p)) && <span className={`block text-sm ${st.tone}`}>{st.word}</span>}
+                  </span>
+                  <span className={`shrink-0 text-lg font-semibold tabular-nums ${empty ? 'text-slate-400' : 'text-blue-700'}`}>
+                    <span className="mr-1.5 text-sm font-medium">Sell</span>{fmt(p.unit_selling_price)}
                   </span>
                 </button>
               );
@@ -1203,7 +1205,7 @@ export default function InventoryManagementSystem() {
         {noBoxCode.length > 0 && (
           <div className="">
             <p className="mb-2 text-sm text-slate-500">No barcode on the box? Tap to receive one:</p>
-            <div className="flex flex-wrap gap-2">
+            <div className="-ml-2 flex flex-wrap gap-2">
               {noBoxCode.map((p) => (
                 <button key={p.id} type="button" onClick={() => receiveBox(p, 'Screen tap')} className={`${btn.base} ${btn.text} min-h-[40px]`}>
                   + {p.name}
@@ -1460,12 +1462,12 @@ export default function InventoryManagementSystem() {
           </p>
         </section>
 
-        <details className="group border-y border-black/10">
+        <details className="group">
           <summary className="flex cursor-pointer list-none items-center justify-between py-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
             Full breakdown
             <svg viewBox="0 0 24 24" className="h-4 w-4 text-slate-400 transition group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
           </summary>
-          <div className="space-y-6 border-t border-black/10 py-5">
+          <div className="space-y-6 pb-5">
             <dl className="divide-y divide-slate-100 text-sm">
               {[
                 ['Gross revenue', finance.revenue],
@@ -1581,10 +1583,10 @@ export default function InventoryManagementSystem() {
           <div className="mx-auto max-w-3xl">
             <div className="space-y-5">
               {isDemo && products.length > 0 && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-700">
-                  <span className="flex-1">These are example products.</span>
-                  <button type="button" onClick={clearExamples} className="font-semibold underline underline-offset-2">Clear them and start my shop</button>
-                </div>
+                <p className="text-sm text-slate-600">
+                  You are trying it with example products.{' '}
+                  <button type="button" onClick={clearExamples} className="font-semibold text-blue-700 underline underline-offset-2">Clear them</button>
+                </p>
               )}
               {tab !== 'home' && renderIntro()}
               {(tab === 'till' || tab === 'delivery' || pendingLinkId) && products.length + (tab === 'delivery' ? 1 : 0) > 0 && renderScanner()}
@@ -1610,7 +1612,7 @@ export default function InventoryManagementSystem() {
           return (
             <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={on ? 'page' : undefined}
               className={`relative flex min-h-[60px] flex-col items-center justify-center gap-0.5 text-xs ${on ? 'font-semibold text-blue-700' : 'text-slate-600'}`}>
-              <span className={`flex h-8 w-14 items-center justify-center rounded-[5px] ${on ? 'bg-black/5' : ''}`}><Icon name={t.icon} /></span>
+              <span className={`flex h-8 w-14 items-center justify-center`}><Icon name={t.icon} /></span>
               {t.label}
               {on && <span className="absolute bottom-1 h-[3px] w-4 rounded-full bg-blue-600" />}
               {t.id === 'home' && attention.length > 0 && (
