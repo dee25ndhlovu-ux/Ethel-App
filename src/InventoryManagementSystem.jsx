@@ -197,13 +197,10 @@ function useScannerAutofocus(ref, enabled) {
 const CSS = `
 @keyframes imsFlash { from { opacity: 1 } to { opacity: 0 } }
 .ims-flash { animation: imsFlash .7s ease-out forwards }
-@keyframes imsRow { 0%,100% { background-color: transparent } 50% { background-color: rgba(196, 43, 28, .09) } }
-.ims-row-alert { animation: imsRow 1.4s ease-in-out infinite }
 @keyframes imsLaser { 0%,100% { top: 12% } 50% { top: 84% } }
 .ims-laser { animation: imsLaser 2.2s ease-in-out infinite }
 @media (prefers-reduced-motion: reduce) {
   .ims-flash { animation-duration: .01s }
-  .ims-row-alert { animation: none; background-color: rgba(196, 43, 28, .06) }
   .ims-laser { animation: none; top: 50% }
 }
 `;
@@ -262,6 +259,8 @@ const btn = {
   green: 'bg-emerald-600 text-white hover:bg-emerald-700 border border-black/10 border-b-black/30',
   plain: 'w11-std',
   quiet: 'text-slate-700 hover:bg-black/5',
+  text: '!px-2 text-blue-700 hover:bg-black/5',
+  textOn: '!px-2 text-blue-700 bg-black/5',
   danger: 'w11-std !text-red-700',
 };
 
@@ -961,7 +960,7 @@ export default function InventoryManagementSystem() {
     const label = linking
       ? `Scan one packet of ${pendingProduct.name} to link its barcode`
       : onDelivery
-        ? '🚚 Step 1: Scan the barcode on the box that arrived'
+        ? 'Step 1: Scan the barcode on the box that arrived'
         : 'Scan or type a barcode';
     const frame = linking ? 'text-amber-900' : '';
     return (
@@ -988,14 +987,14 @@ export default function InventoryManagementSystem() {
             />
             <button type="button" aria-pressed={keyboardOn} title="Show the on-screen keyboard"
               onClick={() => { setKeyboardOn((k) => !k); focusScanner(); }}
-              className={`${btn.base} ${keyboardOn ? btn.primary : btn.plain} hidden px-3 sm:inline-flex`}>
+              className={`${btn.base} ${keyboardOn ? btn.textOn : btn.text} hidden sm:inline-flex`}>
               <Icon name="keyboard" /><span className="sr-only">Keyboard</span>
             </button>
             <button type="button" aria-pressed={cameraOn} aria-label="Camera" onClick={() => setCameraOn((c) => !c)}
-              className={`${btn.base} ${cameraOn ? btn.primary : btn.plain} px-3`}>
+              className={`${btn.base} ${cameraOn ? btn.textOn : btn.text}`}>
               <Icon name="camera" /><span className="hidden sm:inline">Camera</span>
             </button>
-            <button type="submit" className={`${btn.base} ${btn.primary} hidden sm:inline-flex`}>Enter</button>
+            <button type="submit" className={`${btn.base} ${btn.text} hidden sm:inline-flex`}>Enter</button>
           </div>
         </form>
         <div className="mt-2 flex min-h-[28px] flex-wrap items-center gap-x-3 gap-y-1 text-sm" aria-live="polite">
@@ -1168,7 +1167,7 @@ export default function InventoryManagementSystem() {
               const empty = p.shelf_stock < 1;
               return (
                 <button key={p.id} type="button" onClick={() => sellOne(p, 'Till button')}
-                  className={`flex min-h-[112px] flex-col justify-between rounded-lg p-4 text-left transition active:scale-[.98] border ${empty ? 'border-black/5 text-slate-400' : 'border-black/15 hover:bg-white/50'}`}>
+                  className={`flex min-h-[72px] flex-col justify-between gap-1 py-3 text-left transition active:opacity-60 ${empty ? 'text-slate-400' : 'hover:text-blue-700'}`}>
                   <span className={`text-base font-semibold leading-snug ${empty ? 'text-slate-500' : 'text-slate-900'}`}>{p.name}</span>
                   <span className="flex items-end justify-between gap-2">
                     <span className="text-lg font-semibold tabular-nums">{fmt(p.unit_selling_price)}</span>
@@ -1218,7 +1217,7 @@ export default function InventoryManagementSystem() {
             <p className="mb-2 text-sm text-slate-500">No barcode on the box? Tap to receive one:</p>
             <div className="flex flex-wrap gap-2">
               {noBoxCode.map((p) => (
-                <button key={p.id} type="button" onClick={() => receiveBox(p, 'Screen tap')} className={`${btn.base} ${btn.plain} min-h-[40px] px-3 font-medium`}>
+                <button key={p.id} type="button" onClick={() => receiveBox(p, 'Screen tap')} className={`${btn.base} ${btn.text} min-h-[40px]`}>
                   + {p.name}
                 </button>
               ))}
@@ -1342,7 +1341,7 @@ export default function InventoryManagementSystem() {
                       <p className="flex items-center gap-2 font-medium">{isLow(p) && <AlertDot />}<span className="truncate">{p.name}</span></p>
                       <p className="text-sm text-slate-500">{waiting ? 'Scan one packet now to link it' : `${describeBack(p)} waiting`}</p>
                     </div>
-                    <button type="button" disabled={waiting} onClick={() => openBox(p)} className={`${btn.base} ${btn.plain} shrink-0`}>
+                    <button type="button" disabled={waiting} onClick={() => openBox(p)} className={`${btn.base} ${btn.text} shrink-0`}>
                       {waiting ? 'Scanning…' : p.units_per_box > 1 ? 'Open box' : 'To shelf'}
                     </button>
                   </li>
@@ -1369,18 +1368,18 @@ export default function InventoryManagementSystem() {
                 className="w11-input h-11 min-w-0 flex-1 px-4 text-base sm:text-sm md:h-9" />
               {lowItems.length > 0 && (
                 <button type="button" aria-pressed={lowOnly} onClick={() => setLowOnly((v) => !v)}
-                  className={`${btn.base} rounded-lg ${lowOnly ? btn.primary : btn.plain}`}>
+                  className={`${btn.base} ${lowOnly ? btn.textOn : btn.text}`}>
                   Running low
                 </button>
               )}
-              <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.primary} rounded-lg`}>Add</button>
+              <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.text}`}>Add</button>
             </div>
             <ul>
               {shown.map((p) => {
                 const st = statusOf(p);
                 return (
-                  <li key={p.id} className={isLow(p) ? 'ims-row-alert' : ''}>
-                    <button type="button" onClick={() => setDetailId(p.id)} className="flex min-h-[60px] w-full items-center gap-3 py-3 text-left hover:bg-white/40">
+                  <li key={p.id}>
+                    <button type="button" onClick={() => setDetailId(p.id)} className="flex min-h-[56px] w-full items-center gap-3 py-3 text-left hover:text-blue-700">
                       {isLow(p) && <AlertDot />}
                       <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
                       <span className={`text-sm ${st.tone}`}>{st.word}</span>
