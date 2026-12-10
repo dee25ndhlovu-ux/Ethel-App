@@ -9,13 +9,10 @@
   --stroke: rgba(0, 0, 0, 0.0578);
   --stroke-strong: rgba(0, 0, 0, 0.1622);
 }
-html {
-  background: radial-gradient(60% 70% at 50% 62%, rgba(159, 208, 255, 0.7), transparent 70%),
-    linear-gradient(160deg, #e6f0fc, #cfe0f7 55%, #e6f0fc);
-  background-attachment: fixed;
-  min-height: 100%;
-}
-body { font-size: 15px; line-height: 1.5; -webkit-tap-highlight-color: transparent; }
+html { background: #011957; min-height: 100%; }
+body { font-size: 16px; line-height: 1.5; -webkit-tap-highlight-color: transparent; }
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }
 ::selection { background: #0067c0; color: #fff; }
 input, textarea { caret-color: #0067c0; }
 :focus-visible { outline: 2px solid #1a1a1a; outline-offset: 2px; border-radius: 4px; }
@@ -23,10 +20,23 @@ input, textarea { caret-color: #0067c0; }
 .tabular-nums { font-variant-numeric: tabular-nums; }
 
 @layer components {
-  .w11-bloom { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
-  .w11-win {
-    min-height: 100vh; display: flex; flex-direction: column;
-    background: rgba(243, 246, 251, 0.84);
+  /* The mountain photo sits behind the whole site. */
+  .app-photo {
+    position: fixed; inset: 0; z-index: -2; pointer-events: none;
+    background:
+      linear-gradient(to bottom, rgba(1, 20, 70, 0.6), rgba(1, 20, 70, 0.15) 40%, transparent 60%),
+      #011957 url('/mountain.jpg') center 20% / cover no-repeat;
+  }
+  .app-wash {
+    position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: rgba(243, 246, 251, 0.9); transition: opacity .15s linear;
+  }
+  .w11-win { min-height: 100vh; display: flex; flex-direction: column; }
+  /* Home's first screen: the greeting over the mountain. */
+  .home-hero {
+    min-height: calc(100svh - 48px - 60px - 40px);
+    display: flex; flex-direction: column; justify-content: space-between; gap: 32px;
+    padding-top: 3vh; text-shadow: 0 1px 12px rgba(0, 10, 50, 0.35);
   }
   .w11-tbar {
     position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px;
@@ -42,13 +52,14 @@ input, textarea { caret-color: #0067c0; }
     .w11-win {
       min-height: 100vh;
       display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr;
-      background: rgba(243, 246, 251, 0.6);
     }
     .w11-tbar { grid-column: 1 / -1; }
     .w11-side {
       display: flex; flex-direction: column; gap: 2px; padding: 8px 6px 16px;
-      position: sticky; top: 48px; align-self: start;
+      position: sticky; top: 48px; align-self: start; height: calc(100vh - 48px);
+      background: rgba(243, 246, 251, 0.82); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6);
     }
+    .home-hero { min-height: calc(100vh - 48px - 68px); padding-top: 10vh; }
     .w11-sheet { padding: 28px clamp(20px, 3vw, 36px) 40px; }
   }
   .w11-navitem {

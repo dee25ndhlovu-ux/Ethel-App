@@ -14,6 +14,8 @@ export default {
       },
       fontFamily: {
         sans: ['"Segoe UI Variable Text"', '"Segoe UI"', '"Noto Sans"', 'system-ui', 'sans-serif'],
+        // Big headings: the display cut of the same family
+        display: ['"Segoe UI Variable Display"', '"Noto Sans Display"', '"Segoe UI"', '"Noto Sans"', 'system-ui', 'sans-serif'],
       },
     },
   },
