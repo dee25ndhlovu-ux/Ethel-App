@@ -2,46 +2,51 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Windows 11 look: Mica window over the Bloom wallpaper, Fluent controls. */
+/* Windows 11 dark theme floating on the mountain photo. */
 :root {
-  color-scheme: light;
-  --acc: #0067c0;
-  --stroke: rgba(0, 0, 0, 0.0578);
-  --stroke-strong: rgba(0, 0, 0, 0.1622);
+  color-scheme: dark;
+  --acc: #4cc2ff;
+  --link: #8fd3ff;
+  --stroke: rgba(255, 255, 255, 0.09);
+  --stroke-strong: rgba(255, 255, 255, 0.5);
 }
 html { background: #011957; min-height: 100%; }
-body { font-size: 16px; line-height: 1.5; -webkit-tap-highlight-color: transparent; }
+body { font-size: 16px; line-height: 1.5; font-feature-settings: 'tnum' 0; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3 { text-wrap: balance; }
 p { text-wrap: pretty; }
-::selection { background: #0067c0; color: #fff; }
-input, textarea { caret-color: #0067c0; }
-:focus-visible { outline: 2px solid #1a1a1a; outline-offset: 2px; border-radius: 4px; }
-* { scrollbar-width: thin; scrollbar-color: rgba(0, 0, 0, 0.35) transparent; }
+::selection { background: #4cc2ff; color: #001a33; }
+input, textarea { caret-color: #4cc2ff; }
+:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 4px; }
+* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.35) transparent; }
 .tabular-nums { font-variant-numeric: tabular-nums; }
 
 @layer components {
   /* The mountain photo sits behind the whole site. */
   .app-photo {
     position: fixed; inset: 0; z-index: -2; pointer-events: none;
-    background:
-      linear-gradient(to bottom, rgba(1, 20, 70, 0.6), rgba(1, 20, 70, 0.15) 40%, transparent 60%),
-      #011957 url('/mountain.jpg') center 20% / cover no-repeat;
+    background: #011957 url('/mountain.jpg') center 30% / cover no-repeat;
+  }
+  /* A light veil over the photo for the greeting; a deeper night scrim once there is text to read.
+     The photo stays visible everywhere. */
+  .app-veil {
+    position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: linear-gradient(to bottom, rgba(1, 16, 52, 0.55), rgba(1, 16, 52, 0.12) 45%, rgba(1, 16, 52, 0.35));
   }
   .app-wash {
     position: fixed; inset: 0; z-index: -1; pointer-events: none;
-    background: rgba(243, 246, 251, 0.9); transition: opacity .15s linear;
+    background: rgba(2, 14, 46, 0.66); transition: opacity .15s linear;
   }
   .w11-win { min-height: 100vh; display: flex; flex-direction: column; }
   /* Home's first screen: the greeting over the mountain. */
   .home-hero {
     min-height: calc(100svh - 48px - 60px - 40px);
     display: flex; flex-direction: column; justify-content: space-between; gap: 32px;
-    padding-top: 3vh; text-shadow: 0 1px 12px rgba(0, 10, 50, 0.35);
+    padding-top: 3vh; text-shadow: 0 1px 16px rgba(0, 10, 50, 0.45);
   }
   .w11-tbar {
     position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px;
     height: 48px; padding: 0 8px 0 16px;
-    background: rgba(243, 246, 251, 0.82); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6);
+    background: rgba(2, 14, 46, 0.8);
   }
   .w11-side { display: none; }
   .w11-sheet {
@@ -57,46 +62,50 @@ input, textarea { caret-color: #0067c0; }
     .w11-side {
       display: flex; flex-direction: column; gap: 2px; padding: 8px 6px 16px;
       position: sticky; top: 48px; align-self: start; height: calc(100vh - 48px);
-      background: rgba(243, 246, 251, 0.82); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6);
+      background: transparent;
     }
     .home-hero { min-height: calc(100vh - 48px - 68px); padding-top: 10vh; }
     .w11-sheet { padding: 28px clamp(20px, 3vw, 36px) 40px; }
   }
   .w11-navitem {
     position: relative; display: flex; align-items: center; gap: 14px; min-height: 40px; padding: 0 12px;
-    border-radius: 5px; font-size: 14px; color: #1a1a1a; text-align: left; transition: background-color .1s;
+    border-radius: 5px; font-size: 14px; color: #e3e9f3; text-align: left; transition: background-color .1s;
   }
-  .w11-navitem:hover { background: rgba(0, 0, 0, 0.04); }
-  .w11-navitem[aria-current='page'] { background: rgba(0, 0, 0, 0.055); font-weight: 600; }
+  .w11-navitem:hover { background: rgba(255, 255, 255, 0.08); }
+  .w11-navitem[aria-current='page'] { background: rgba(255, 255, 255, 0.12); color: #fff; font-weight: 600; }
   .w11-navitem[aria-current='page']::before {
     content: ''; position: absolute; left: 0; top: 50%; height: 16px; margin-top: -8px; width: 3px; border-radius: 2px; background: var(--acc);
   }
-  /* No boxes: sections sit straight on the page, separated by thin lines. */
+  /* No boxes: sections float straight on the photo. */
   .w11-card { background: transparent; }
   .w11-std {
-    background: rgba(255, 255, 255, 0.82); color: #1a1a1a;
-    border: 1px solid var(--stroke); border-bottom-color: var(--stroke-strong);
+    background: rgba(255, 255, 255, 0.1); color: #fff;
+    border: 1px solid var(--stroke);
   }
-  .w11-std:hover { background: rgba(249, 249, 249, 0.9); }
-  .w11-std:active { background: rgba(249, 249, 249, 0.6); color: #5c5c5c; border-bottom-color: var(--stroke); }
+  .w11-std:hover { background: rgba(255, 255, 255, 0.16); }
+  .w11-std:active { background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.8); }
   .w11-acc {
-    background: var(--acc); color: #fff;
-    border: 1px solid rgba(255, 255, 255, 0.08); border-bottom-color: rgba(0, 0, 0, 0.4);
+    background: var(--acc); color: #001a33; font-weight: 600;
+    border: 1px solid transparent;
   }
-  .w11-acc:hover { background: #1975c5; }
-  .w11-acc:active { background: #3183ca; color: rgba(255, 255, 255, 0.8); border-bottom-color: rgba(255, 255, 255, 0.08); }
+  .w11-acc:hover { background: #6bcdff; }
+  .w11-acc:active { background: #3aa9e3; color: rgba(0, 26, 51, 0.8); }
   .w11-input {
-    background: rgba(255, 255, 255, 0.9); color: #1a1a1a;
-    border: 1px solid var(--stroke); border-bottom-color: rgba(0, 0, 0, 0.45);
+    background: rgba(2, 14, 46, 0.45); color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.14); border-bottom-color: rgba(255, 255, 255, 0.6);
     border-radius: 5px; outline: none; transition: border-color .1s;
   }
-  .w11-input:hover { background: #f9f9f9; }
-  .w11-input:focus { background: #fff; border-bottom: 2px solid var(--acc); }
+  .w11-input:hover { background: rgba(2, 14, 46, 0.55); }
+  .w11-input:focus { background: rgba(2, 14, 46, 0.7); border-bottom: 2px solid var(--acc); }
   .w11-input:focus-visible { outline: none; }
-  .w11-input.is-bad { border-bottom: 2px solid #c42b1c; }
-  .w11-input::placeholder { color: #666; }
+  .w11-input.is-bad { border-bottom: 2px solid #ffab9f; }
+  .w11-input::placeholder { color: rgba(255, 255, 255, 0.62); }
   .w11-bottomnav {
-    background: rgba(243, 246, 251, 0.86); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6);
-    box-shadow: 0 -8px 24px rgba(0, 40, 100, 0.06);
+    background: rgba(2, 14, 46, 0.94);
   }
 }
+
+/* Dialogs are the one surface: solid night blue, raised. */
+.bg-night { background: #0a1d4c; }
+/* Figures line up wherever they change. */
+.tabular-nums, [class*='tabular-nums'] { font-variant-numeric: tabular-nums; }

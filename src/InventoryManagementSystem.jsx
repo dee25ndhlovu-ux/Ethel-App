@@ -247,11 +247,11 @@ const inputCls = (bad) =>
 const btn = {
   base: 'inline-flex min-h-[44px] md:min-h-[36px] items-center justify-center gap-2 rounded-[5px] px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 select-none',
   primary: 'w11-acc',
-  green: 'bg-emerald-600 text-white hover:bg-emerald-700 border border-black/10 border-b-black/30',
+  green: 'bg-emerald-600 text-white hover:brightness-110 border border-black/10 border-b-black/30',
   plain: 'w11-std',
-  quiet: 'text-slate-700 hover:bg-black/5',
-  text: '!px-2 text-blue-700 hover:bg-black/5',
-  textOn: '!px-2 text-blue-700 bg-black/5',
+  quiet: 'text-slate-700 hover:bg-white/10',
+  text: '!px-2 text-link hover:bg-white/10',
+  textOn: '!px-2 text-link bg-white/10',
   danger: 'w11-std !text-red-700',
 };
 
@@ -270,7 +270,7 @@ function Card({ title, aside, children, className = '' }) {
 }
 
 function StepTag({ n, tone = 'slate' }) {
-  const tones = { slate: 'bg-slate-700 text-white', blue: 'bg-blue-600 text-white' };
+  const tones = { slate: 'bg-white/20 text-white', blue: 'bg-blue-600 text-white' };
   return <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${tones[tone]}`}>{n}</span>;
 }
 
@@ -431,7 +431,7 @@ function CameraScanner({ onCode, products, onClose }) {
       title="Camera scanner"
       aside={<button type="button" onClick={onClose} className={`${btn.base} ${btn.quiet} min-h-[36px] px-3`}>Close</button>}
     >
-      <div className="relative mx-auto aspect-[4/3] max-h-[52vh] w-full overflow-hidden rounded-lg bg-slate-900 sm:aspect-video">
+      <div className="relative mx-auto aspect-[4/3] max-h-[52vh] w-full overflow-hidden rounded-lg bg-black sm:aspect-video">
         <video ref={videoRef} className="absolute inset-0 h-full w-full object-cover" playsInline muted />
         {status === 'no-camera' && (
           <div className="absolute inset-0 opacity-80" style={{ background: 'repeating-linear-gradient(90deg,#1e293b 0 6px,#0f172a 6px 9px)' }} />
@@ -445,7 +445,7 @@ function CameraScanner({ onCode, products, onClose }) {
           <p className="mb-2 text-xs font-medium text-slate-500">Test without a camera: tap a code to scan it</p>
           <div className="flex flex-wrap gap-2">
             {samples.map((s) => (
-              <button key={s.code} type="button" onClick={() => onCode(s.code)} className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50">
+              <button key={s.code} type="button" onClick={() => onCode(s.code)} className="rounded-full bg-white/10 px-3 py-1.5 text-xs text-slate-700 hover:bg-white/10">
                 {s.label}
               </button>
             ))}
@@ -951,7 +951,7 @@ export default function InventoryManagementSystem() {
 
   const lastEvent = activity[0];
   const eventTone = {
-    sale: 'text-emerald-700', delivery: 'text-blue-700', move: 'text-blue-700', link: 'text-blue-700',
+    sale: 'text-emerald-700', delivery: 'text-link', move: 'text-link', link: 'text-link',
     loss: 'text-amber-700', error: 'text-red-700', info: 'text-slate-600',
   };
 
@@ -967,7 +967,7 @@ export default function InventoryManagementSystem() {
     return (
       <section className={frame}>
         <form onSubmit={(e) => { e.preventDefault(); handleScan(scanValue, 'Scanner'); setScanValue(''); }}>
-          <label htmlFor="ims-scan" className={`mb-2 flex items-center gap-2 font-semibold ${onDelivery ? 'text-base text-blue-900 sm:text-lg' : 'text-sm text-slate-800'}`}>
+          <label htmlFor="ims-scan" className={`mb-2 flex items-center gap-2 font-semibold ${onDelivery ? 'text-base text-white sm:text-lg' : 'text-sm text-slate-800'}`}>
             {!onDelivery && <Icon name="scan" className="h-4 w-4" />}
             {label}
           </label>
@@ -1008,7 +1008,7 @@ export default function InventoryManagementSystem() {
           ) : unknownCode ? (
             <>
               <span className="text-red-700">No product has the barcode <span className="font-mono">{unknownCode}</span>.</span>
-              <button type="button" onClick={() => openDraft(unknownCode)} className="font-semibold text-blue-700 underline underline-offset-2">Set it up as a new box</button>
+              <button type="button" onClick={() => openDraft(unknownCode)} className="font-semibold text-link underline underline-offset-2">Set it up as a new box</button>
             </>
           ) : lastEvent ? (
             <span className={eventTone[lastEvent.kind]}>{lastEvent.msg}</span>
@@ -1018,7 +1018,7 @@ export default function InventoryManagementSystem() {
               : 'No scanner? Type the number under the barcode and press Enter, or tap the camera.'}</span>
           )}
           {undoStack.length > 0 && !linking && (
-            <button type="button" onClick={undo} className="inline-flex min-h-[32px] items-center gap-1 font-medium text-blue-700">
+            <button type="button" onClick={undo} className="inline-flex min-h-[32px] items-center gap-1 font-medium text-link">
               <Icon name="undo" className="h-4 w-4" />Undo {undoStack[0].label}
             </button>
           )}
@@ -1075,13 +1075,13 @@ export default function InventoryManagementSystem() {
           {isDemo && products.length > 0 && (
             <p className="text-sm text-slate-600">
               You are trying it with example products.{' '}
-              <button type="button" onClick={clearExamples} className="font-semibold text-blue-700 underline underline-offset-2">Clear them</button>
+              <button type="button" onClick={clearExamples} className="font-semibold text-link underline underline-offset-2">Clear them</button>
             </p>
           )}
             {products.length === 0 ? renderEmptyShop() : ok ? (
               <section className="py-2">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Icon name="check" className="h-6 w-6" /></span>
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-emerald-700"><Icon name="check" className="h-6 w-6" /></span>
                   <p className="text-xl font-semibold">Everything looks good.</p>
                 </div>
                 <p className="mt-3 text-slate-600">{sold} {stockLine}</p>
@@ -1192,9 +1192,9 @@ export default function InventoryManagementSystem() {
     ];
     const fresh = products.length === 0;
     return (
-      <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4">
+      <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4">
         <div role="dialog" aria-modal="true" aria-labelledby="guide-title"
-          className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
+          className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-night p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
           <h2 id="guide-title" className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">Welcome to Octavious</h2>
           <p className="mt-2 text-slate-600">It keeps count of everything in your shop, so you always know what you have, what sold, and what to reorder.</p>
           <label htmlFor="guide-name" className="mt-5 block text-sm font-medium text-slate-700">What should we call you?</label>
@@ -1203,7 +1203,7 @@ export default function InventoryManagementSystem() {
           <ol className="mt-5 space-y-4">
             {steps.map(([icon, title, text], i) => (
               <li key={title} className="flex gap-4">
-                <Icon name={icon} className="mt-0.5 h-6 w-6 shrink-0 text-blue-700" />
+                <Icon name={icon} className="mt-0.5 h-6 w-6 shrink-0 text-link" />
                 <div>
                   <p className="font-semibold">{i + 1}. {title}</p>
                   <p className="text-sm text-slate-600">{text}</p>
@@ -1239,7 +1239,7 @@ export default function InventoryManagementSystem() {
               <span className={`block font-semibold leading-snug ${empty ? 'text-slate-500' : 'text-slate-900'}`}>{p.name}</span>
               {(empty || isLow(p)) && <span className={`block text-sm ${st.tone}`}>{st.word}</span>}
             </span>
-            <span className={`shrink-0 text-lg font-semibold tabular-nums ${empty ? 'text-slate-400' : 'text-blue-700'}`}>
+            <span className={`shrink-0 text-lg font-semibold tabular-nums ${empty ? 'text-slate-400' : 'text-link'}`}>
               <span className="mr-1.5 text-sm font-medium">Sell</span>{fmt(p.unit_selling_price)}
             </span>
           </button>
@@ -1321,7 +1321,7 @@ export default function InventoryManagementSystem() {
                 <legend className="mb-1 text-sm font-medium text-slate-700">How does it arrive?</legend>
                 <div className="grid grid-cols-2 gap-2">
                   {[['box', 'In boxes of many', 'e.g. 24 packets in a box'], ['single', 'One piece each', 'e.g. a 10kg mealie-meal bag']].map(([k, t, s]) => (
-                    <label key={k} className={`cursor-pointer rounded-lg border p-3 ${d.kind === k ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-slate-300 hover:bg-slate-50'}`}>
+                    <label key={k} className={`cursor-pointer rounded-lg border p-3 ${d.kind === k ? 'border-link bg-white/10 ring-1 ring-link' : 'border-slate-300 hover:bg-white/10'}`}>
                       <input type="radio" name="kind" value={k} checked={d.kind === k} onChange={() => setDraft({ ...d, kind: k })} className="sr-only" />
                       <span className="block text-sm font-semibold">{t}</span>
                       <span className="block text-xs text-slate-500">{s}</span>
@@ -1355,7 +1355,7 @@ export default function InventoryManagementSystem() {
               </Field>
 
               <details className="group sm:col-span-2" open={Boolean(draftErrors.reorder_level)}>
-                <summary className="cursor-pointer list-none text-sm font-medium text-blue-700 [&::-webkit-details-marker]:hidden">
+                <summary className="cursor-pointer list-none text-sm font-medium text-link [&::-webkit-details-marker]:hidden">
                   <span className="group-open:hidden">More options</span><span className="hidden group-open:inline">Fewer options</span>
                 </summary>
                 <div className="mt-3 grid gap-4 sm:grid-cols-2">
@@ -1394,7 +1394,7 @@ export default function InventoryManagementSystem() {
           <p className="flex items-start gap-3 text-sm text-slate-500">
             <StepTag n="2" />
             <span className="pt-0.5">A box you have never had before opens a short setup form here.{' '}
-              <button type="button" onClick={() => openDraft('')} className="font-medium text-blue-700 underline underline-offset-2">Set one up by hand</button>
+              <button type="button" onClick={() => openDraft('')} className="font-medium text-link underline underline-offset-2">Set one up by hand</button>
             </span>
           </p>
         )}
@@ -1457,7 +1457,7 @@ export default function InventoryManagementSystem() {
                 const st = statusOf(p);
                 return (
                   <li key={p.id}>
-                    <button type="button" onClick={() => setDetailId(p.id)} className="flex min-h-[56px] w-full items-center gap-3 py-3 text-left hover:text-blue-700">
+                    <button type="button" onClick={() => setDetailId(p.id)} className="flex min-h-[56px] w-full items-center gap-3 py-3 text-left hover:text-white">
                       <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
                       <span className={`text-sm ${st.tone}`}>{st.word}</span>
                       <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
@@ -1483,17 +1483,17 @@ export default function InventoryManagementSystem() {
       </div>
     );
     return (
-      <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setDetailId(null); }}>
+      <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setDetailId(null); }}>
         <div role="dialog" aria-modal="true" aria-labelledby="pd-title"
-          className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+          className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <h2 id="pd-title" className="text-lg font-semibold">{p.name}</h2>
               <p className={`text-sm ${statusOf(p).tone}`}>{isLow(p) ? 'Running low on the shelf' : statusOf(p).word}</p>
             </div>
-            <button type="button" onClick={() => setDetailId(null)} className="rounded-full p-2 text-slate-500 hover:bg-slate-100" aria-label="Close"><Icon name="close" /></button>
+            <button type="button" onClick={() => setDetailId(null)} className="rounded-full p-2 text-slate-500 hover:bg-white/10" aria-label="Close"><Icon name="close" /></button>
           </div>
-          <dl className="mt-3 divide-y divide-slate-100 text-sm">
+          <dl className="mt-3 text-sm">
             {row('On the shelf', p.shelf_stock)}
             {row('In the storeroom', describeBack(p))}
             {row('Sells for', fmt(p.unit_selling_price))}
@@ -1502,14 +1502,14 @@ export default function InventoryManagementSystem() {
               <dt><label htmlFor="pd-reorder" className="text-slate-500">Warn me below</label></dt>
               <dd>
                 <input id="pd-reorder" type="number" min="0" step="1" inputMode="numeric" value={p.reorder_level} onChange={(e) => setReorder(p, e.target.value)}
-                  className="h-10 w-20 rounded-lg border border-slate-300 px-2 text-right text-base tabular-nums outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+                  className="h-10 w-20 rounded-lg border border-slate-300 px-2 text-right text-base tabular-nums outline-none focus:border-link focus:ring-2 focus:ring-white/20" />
               </dd>
             </div>
             <div className="flex items-center justify-between gap-4 py-3">
               <dt className="text-slate-500">Till button</dt>
               <dd>
                 <button type="button" role="switch" aria-checked={p.quick_tile} onClick={() => toggleTile(p)}
-                  className={`relative h-7 w-12 rounded-full transition ${p.quick_tile ? 'bg-blue-600' : 'bg-slate-300'}`}>
+                  className={`relative h-7 w-12 rounded-full transition ${p.quick_tile ? 'bg-link' : 'bg-white/25'}`}>
                   <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${p.quick_tile ? 'left-6' : 'left-1'}`} />
                   <span className="sr-only">Show a tap button on the till</span>
                 </button>
@@ -1526,7 +1526,7 @@ export default function InventoryManagementSystem() {
             <div className="grid grid-cols-2 gap-2">
               <button type="button" disabled={p.storeroom_stock + p.shelf_stock < 1} onClick={() => { setDetailId(null); startWriteOff(p); }} className={`${btn.base} ${btn.plain}`}>Write off</button>
               <button type="button" onClick={() => { if (armed === `del:${p.id}`) setDetailId(null); deleteProduct(p); }}
-                className={`${btn.base} ${armed === `del:${p.id}` ? 'bg-red-600 text-white' : btn.danger}`}>
+                className={`${btn.base} ${armed === `del:${p.id}` ? 'bg-[#c42b1c] text-white' : btn.danger}`}>
                 {armed === `del:${p.id}` ? 'Tap to delete' : 'Delete'}
               </button>
             </div>
@@ -1556,7 +1556,7 @@ export default function InventoryManagementSystem() {
             <svg viewBox="0 0 24 24" className="h-4 w-4 text-slate-400 transition group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
           </summary>
           <div className="space-y-6 pb-5">
-            <dl className="divide-y divide-slate-100 text-sm">
+            <dl className=" text-sm">
               {[
                 ['Gross revenue', finance.revenue],
                 ['Cost of goods sold (COGS)', finance.cogs],
@@ -1572,7 +1572,7 @@ export default function InventoryManagementSystem() {
             {finance.rows.length > 0 && (
               <div>
                 <h3 className="mb-2 text-sm font-medium">By product</h3>
-                <ul className="divide-y divide-slate-100 text-sm">
+                <ul className=" text-sm">
                   {finance.rows.map((r) => {
                     const profit = r.revenue - r.cogs - r.loss;
                     return (
@@ -1589,7 +1589,7 @@ export default function InventoryManagementSystem() {
             {transactions.length > 0 && (
               <div>
                 <h3 className="mb-2 text-sm font-medium">Every movement</h3>
-                <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto text-sm">
+                <ul className="max-h-80 overflow-y-auto text-sm">
                   {transactions.slice(0, 100).map((t) => (
                     <li key={t.id} className="flex items-baseline gap-3 py-2">
                       <span className="w-12 shrink-0 text-xs tabular-nums text-slate-500">{clock(t.t)}</span>
@@ -1603,7 +1603,7 @@ export default function InventoryManagementSystem() {
 
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={copyLedger} disabled={!transactions.length} className={`${btn.base} ${btn.plain}`}>Copy for Excel</button>
-              <button type="button" onClick={resetAll} className={`${btn.base} ${armed === 'reset' ? 'bg-red-600 text-white' : btn.danger}`}>
+              <button type="button" onClick={resetAll} className={`${btn.base} ${armed === 'reset' ? 'bg-[#c42b1c] text-white' : btn.danger}`}>
                 {armed === 'reset' ? 'Tap again to erase everything' : 'Erase all data'}
               </button>
             </div>
@@ -1628,7 +1628,7 @@ export default function InventoryManagementSystem() {
           className={`ims-flash pointer-events-none fixed inset-0 z-50 border-8 ${flash.tone === 'blue' ? 'border-blue-500' : flash.tone === 'green' ? 'border-emerald-500' : 'border-red-500'}`} />
       )}
 
-      <div className="app-photo" aria-hidden="true" />
+      <div className="app-photo" aria-hidden="true" /><div className="app-veil" aria-hidden="true" />
       <div ref={washRef} className="app-wash" aria-hidden="true" />
 
       <div className="w11-win">
@@ -1640,7 +1640,7 @@ export default function InventoryManagementSystem() {
             <rect x="8.5" y="8.5" width="6.5" height="6.5" rx="1" fill="#0050a8" />
           </svg>
           <p className="text-base font-bold leading-tight">Octavious</p>
-          <button type="button" onClick={() => setShowGuide(true)} className="ml-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-[5px] px-3 text-sm text-slate-700 hover:bg-black/5" aria-label="How it works">
+          <button type="button" onClick={() => setShowGuide(true)} className="ml-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-[5px] px-3 text-sm text-slate-700 hover:bg-white/10" aria-label="How it works">
             <Icon name="help" className="h-[18px] w-[18px]" /><span className="hidden sm:inline">How it works</span>
           </button>
         </header>
@@ -1661,7 +1661,7 @@ export default function InventoryManagementSystem() {
               {isDemo && products.length > 0 && tab !== 'home' && (
                 <p className="text-sm text-slate-600">
                   You are trying it with example products.{' '}
-                  <button type="button" onClick={clearExamples} className="font-semibold text-blue-700 underline underline-offset-2">Clear them</button>
+                  <button type="button" onClick={clearExamples} className="font-semibold text-link underline underline-offset-2">Clear them</button>
                 </p>
               )}
               {tab !== 'home' && renderIntro()}
@@ -1687,10 +1687,10 @@ export default function InventoryManagementSystem() {
           const on = tab === t.id;
           return (
             <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={on ? 'page' : undefined}
-              className={`relative flex min-h-[60px] flex-col items-center justify-center gap-0.5 text-xs ${on ? 'font-semibold text-blue-700' : 'text-slate-600'}`}>
+              className={`relative flex min-h-[60px] flex-col items-center justify-center gap-0.5 text-xs ${on ? 'font-semibold text-link' : 'text-slate-600'}`}>
               <span className={`flex h-8 w-14 items-center justify-center`}><Icon name={t.icon} /></span>
               {t.label}
-              {on && <span className="absolute bottom-1 h-[3px] w-4 rounded-full bg-blue-600" />}
+              {on && <span className="absolute bottom-1 h-[3px] w-4 rounded-full bg-link" />}
               {t.id === 'home' && attention.length > 0 && (
                 <span className="absolute left-[calc(50%+14px)] top-1.5 text-[11px] font-semibold leading-none tabular-nums text-red-700" aria-label={`${attention.length} need attention`}>{attention.length}</span>
               )}
@@ -1703,9 +1703,9 @@ export default function InventoryManagementSystem() {
       {showGuide && renderGuide()}
 
       {writeOff && woProduct && (
-        <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>
           <form role="dialog" aria-modal="true" aria-labelledby="wo-title" onSubmit={confirmWriteOff}
-            className="w-full max-w-md rounded-t-lg bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-lg sm:pb-5">
+            className="w-full max-w-md rounded-t-lg bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-lg sm:pb-5">
             <h2 id="wo-title" className="text-xl font-semibold">Write off {woProduct.name}</h2>
             <p className="mt-1 text-sm text-slate-600">For broken, expired or spoiled stock. It leaves the count and its cost goes into the money records as a loss.</p>
             <div className="mt-4 grid gap-4">
@@ -1713,7 +1713,7 @@ export default function InventoryManagementSystem() {
                 <legend className="mb-1 text-sm font-medium text-slate-700">Take it from</legend>
                 <div className="grid grid-cols-2 gap-2">
                   {[['shelf', 'Shop shelf', woProduct.shelf_stock], ['storeroom', 'Storeroom', woProduct.storeroom_stock]].map(([k, t, n]) => (
-                    <label key={k} className={`cursor-pointer rounded-lg border p-3 ${writeOff.from === k ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-slate-300'} ${n < 1 ? 'opacity-50' : ''}`}>
+                    <label key={k} className={`cursor-pointer rounded-lg border p-3 ${writeOff.from === k ? 'border-link bg-white/10 ring-1 ring-link' : 'border-slate-300'} ${n < 1 ? 'opacity-50' : ''}`}>
                       <input type="radio" name="from" className="sr-only" checked={writeOff.from === k} disabled={n < 1} onChange={() => setWriteOff({ ...writeOff, from: k, error: '' })} />
                       <span className="block text-sm font-semibold">{t}</span>
                       <span className="block text-xs tabular-nums text-slate-500">{n} there</span>
@@ -1732,13 +1732,13 @@ export default function InventoryManagementSystem() {
                   </select>
                 </Field>
               </div>
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <p className="rounded-lg bg-white/10 px-3 py-2 text-sm text-amber-900">
                 Loss recorded: <b className="tabular-nums">{fmt(woQty * unitCost(woProduct))}</b> ({woQty} × {fmt(unitCost(woProduct))} cost)
               </p>
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={() => setWriteOff(null)} className={`${btn.base} ${btn.plain}`}>Cancel</button>
-              <button type="submit" className={`${btn.base} bg-amber-600 text-white hover:bg-amber-700`}>Write off</button>
+              <button type="submit" className={`${btn.base} bg-amber-600 text-white hover:brightness-110`}>Write off</button>
             </div>
           </form>
         </div>
