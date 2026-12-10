@@ -231,15 +231,6 @@ function Icon({ name, className = 'h-5 w-5' }) {
   );
 }
 
-function AlertDot() {
-  return (
-    <span className="relative inline-flex h-2.5 w-2.5 shrink-0" title="Below reorder level">
-      <span className="absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75 motion-safe:animate-ping" />
-      <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-600" />
-    </span>
-  );
-}
-
 function Field({ label, hint, error, children, htmlFor }) {
   return (
     <div>
@@ -611,10 +602,10 @@ export default function InventoryManagementSystem() {
     .sort((a, b) => a.shelf_stock - b.shelf_stock)
     .map((p) => {
       const hasSpare = p.storeroom_stock > 0;
-      if (p.shelf_stock < 1 && !hasSpare) return { p, text: `${p.name}: sold out. Order more.`, act: null };
-      if (p.shelf_stock < 1) return { p, text: `${p.name}: none left in the shop.`, act: 'unpack' };
-      if (hasSpare) return { p, text: `${p.name}: only ${p.shelf_stock} left in the shop.`, act: 'unpack' };
-      return { p, text: `${p.name}: only ${p.shelf_stock} left. Order more.`, act: null };
+      if (p.shelf_stock < 1 && !hasSpare) return { p, text: 'Sold out. Order more.', act: null };
+      if (p.shelf_stock < 1) return { p, text: 'None left in the shop.', act: 'unpack' };
+      if (hasSpare) return { p, text: `Only ${p.shelf_stock} left in the shop.`, act: 'unpack' };
+      return { p, text: `Only ${p.shelf_stock} left. Order more.`, act: null };
     }), [products]);
 
   const tiles = useMemo(() => products.filter((p) => p.quick_tile).sort((a, b) => a.name.localeCompare(b.name)), [products]);
@@ -949,10 +940,6 @@ export default function InventoryManagementSystem() {
     sale: 'text-emerald-700', delivery: 'text-blue-700', move: 'text-blue-700', link: 'text-blue-700',
     loss: 'text-amber-700', error: 'text-red-700', info: 'text-slate-600',
   };
-  const eventDot = {
-    sale: 'bg-emerald-500', delivery: 'bg-blue-500', move: 'bg-sky-400', link: 'bg-indigo-500',
-    loss: 'bg-amber-500', error: 'bg-red-500', info: 'bg-slate-400',
-  };
 
   const renderScanner = () => {
     const linking = Boolean(pendingProduct);
@@ -1071,8 +1058,10 @@ export default function InventoryManagementSystem() {
             <ul className="mt-3">
               {attention.map(({ p, text, act }) => (
                 <li key={p.id} className="flex flex-wrap items-center gap-3 py-3">
-                  <AlertDot />
-                  <span className="min-w-0 flex-1">{text}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold">{p.name}</span>
+                    <span className="block text-slate-600">{text}</span>
+                  </span>
                   {act === 'unpack' && (
                     <button type="button" onClick={() => moveToShelf(p, 'Home')} className={`${btn.base} ${btn.text}`}>
                       {p.units_per_box > 1 ? 'Unpack a box' : 'Bring one out'}
@@ -1185,7 +1174,6 @@ export default function InventoryManagementSystem() {
           <ol>
             {activity.slice(0, 5).map((a) => (
               <li key={a.id} className="flex items-start gap-3 py-3 text-sm">
-                <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${eventDot[a.kind] || 'bg-slate-400'}`} />
                 <span className="text-slate-700">{a.msg}</span>
               </li>
             ))}
@@ -1338,7 +1326,7 @@ export default function InventoryManagementSystem() {
                 return (
                   <li key={p.id} className={`flex items-center gap-3 py-3`}>
                     <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-2 font-medium">{isLow(p) && <AlertDot />}<span className="truncate">{p.name}</span></p>
+                      <p className="flex items-center gap-2 font-medium"><span className="truncate">{p.name}</span></p>
                       <p className="text-sm text-slate-500">{waiting ? 'Scan one packet now to link it' : `${describeBack(p)} waiting`}</p>
                     </div>
                     <button type="button" disabled={waiting} onClick={() => openBox(p)} className={`${btn.base} ${btn.text} shrink-0`}>
@@ -1380,7 +1368,6 @@ export default function InventoryManagementSystem() {
                 return (
                   <li key={p.id}>
                     <button type="button" onClick={() => setDetailId(p.id)} className="flex min-h-[56px] w-full items-center gap-3 py-3 text-left hover:text-blue-700">
-                      {isLow(p) && <AlertDot />}
                       <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
                       <span className={`text-sm ${st.tone}`}>{st.word}</span>
                       <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
@@ -1585,7 +1572,7 @@ export default function InventoryManagementSystem() {
             <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined} className="w11-navitem">
               <Icon name={t.icon} className="h-[18px] w-[18px] shrink-0" />
               <span className="flex-1">{t.label}</span>
-              {t.id === 'home' && attention.length > 0 && <span className="h-2 w-2 rounded-full bg-red-600" title="Needs attention" />}
+              {t.id === 'home' && attention.length > 0 && <span className="text-xs font-semibold tabular-nums text-red-700" aria-label={`${attention.length} need attention`}>{attention.length}</span>}
             </button>
           ))}
         </nav>
@@ -1627,7 +1614,7 @@ export default function InventoryManagementSystem() {
               {t.label}
               {on && <span className="absolute bottom-1 h-[3px] w-4 rounded-full bg-blue-600" />}
               {t.id === 'home' && attention.length > 0 && (
-                <span className="absolute right-[calc(50%-24px)] top-2 h-2 w-2 rounded-full bg-red-600" />
+                <span className="absolute left-[calc(50%+14px)] top-1.5 text-[11px] font-semibold leading-none tabular-nums text-red-700" aria-label={`${attention.length} need attention`}>{attention.length}</span>
               )}
             </button>
           );
