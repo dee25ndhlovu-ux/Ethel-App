@@ -1074,7 +1074,7 @@ export default function InventoryManagementSystem() {
                   <AlertDot />
                   <span className="min-w-0 flex-1">{text}</span>
                   {act === 'unpack' && (
-                    <button type="button" onClick={() => moveToShelf(p, 'Home')} className={`${btn.base} ${btn.plain}`}>
+                    <button type="button" onClick={() => moveToShelf(p, 'Home')} className={`${btn.base} ${btn.text}`}>
                       {p.units_per_box > 1 ? 'Unpack a box' : 'Bring one out'}
                     </button>
                   )}
@@ -1086,11 +1086,11 @@ export default function InventoryManagementSystem() {
         )}
 
         {products.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => setTab('till')} className={`${btn.base} ${btn.primary} px-5`}>
+          <div className="-ml-2 flex flex-wrap gap-4">
+            <button type="button" onClick={() => setTab('till')} className={`${btn.base} ${btn.text} text-base`}>
               <Icon name="till" />Sell
             </button>
-            <button type="button" onClick={() => setTab('delivery')} className={`${btn.base} ${btn.plain} px-5`}>
+            <button type="button" onClick={() => setTab('delivery')} className={`${btn.base} ${btn.text} text-base`}>
               <Icon name="boxes" />Enter products
             </button>
           </div>
