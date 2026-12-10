@@ -1069,7 +1069,7 @@ export default function InventoryManagementSystem() {
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700"><Icon name="alert" className="h-6 w-6" /></span>
               <p className="text-xl font-semibold">{attention.length === 1 ? '1 thing needs your attention' : `${attention.length} things need your attention`}</p>
             </div>
-            <ul className="mt-4 divide-y divide-black/10 border-y border-black/10">
+            <ul className="mt-3">
               {attention.map(({ p, text, act }) => (
                 <li key={p.id} className="flex flex-wrap items-center gap-3 py-3">
                   <AlertDot />
