@@ -89,11 +89,11 @@ function normalizeProduct(p) {
 
 function sampleShop() {
   const rows = [
-    ['Maize meal 10kg', '', '6001000000017', 1, 7.0, 9.5, 10, 4, 5, false],
-    ['Maputi 50g', '6001000000024', '6001000000031', 24, 4.8, 0.3, 48, 30, 12, false],
-    ['Cooking oil 2L', '6001000000048', '6001000000055', 6, 21.0, 4.5, 12, 2, 4, false],
-    ['Matches 10-pack', '6001000000079', '', 10, 3.0, 0.5, 20, 0, 5, false],
-    ['Orange juice 2L (local)', '6001000000062', '', 6, 9.0, 2.0, 6, 5, 4, true],
+    ['Maize meal 10kg', '', '6001000000018', 1, 7.0, 9.5, 10, 4, 5, false],
+    ['Maputi 50g', '6001000000025', '6001000000032', 24, 4.8, 0.3, 48, 30, 12, false],
+    ['Cooking oil 2L', '6001000000049', '6001000000056', 6, 21.0, 4.5, 12, 2, 4, false],
+    ['Matches 10-pack', '6001000000070', '', 10, 3.0, 0.5, 20, 0, 5, false],
+    ['Orange juice 2L (local)', '6001000000063', '', 6, 9.0, 2.0, 6, 5, 4, true],
     ['Bread loaf', '', '', 1, 0.85, 1.2, 0, 18, 6, true],
     ['Scones', '', '', 1, 0.15, 0.3, 0, 24, 8, true],
   ];
@@ -302,6 +302,20 @@ function CameraScanner({ onCode, products, onClose }) {
     let lastAt = 0;
     let lastTry = 0;
     let busy = false;
+    let zx = null; // ZXing reader, used when the browser has no built-in barcode reading
+    const frame = document.createElement('canvas');
+
+    const readWithZxing = (v) => {
+      const scale = Math.min(1, 1280 / (v.videoWidth || 1280));
+      frame.width = Math.round((v.videoWidth || 640) * scale);
+      frame.height = Math.round((v.videoHeight || 480) * scale);
+      frame.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, frame.width, frame.height);
+      try {
+        return zx.decodeFromCanvas(frame).getText();
+      } catch {
+        return null; // nothing readable in this frame
+      }
+    };
 
     const drawOverlay = () => {
       const c = canvasRef.current;
@@ -337,17 +351,27 @@ function CameraScanner({ onCode, products, onClose }) {
       drawOverlay();
       const v = videoRef.current;
       const now = performance.now();
-      if (detector && !busy && v && v.readyState >= 2 && now - lastTry > 220) {
+      if ((detector || zx) && !busy && v && v.readyState >= 2 && now - lastTry > 220) {
         busy = true;
         lastTry = now;
         try {
-          const found = await detector.detect(v);
-          const code = found && found[0] && found[0].rawValue;
-          if (code && (code !== lastCode || Date.now() - lastAt > 2500)) {
+          let code = null;
+          if (detector) {
+            const found = await detector.detect(v);
+            code = found && found[0] && found[0].rawValue;
+          } else {
+            code = readWithZxing(v);
+          }
+          // An item held still in front of the camera counts once. To scan the same thing again,
+          // take it out of view for a moment and bring it back.
+          if (code) {
+            const fresh = code !== lastCode || Date.now() - lastAt > 1200;
             lastCode = code;
             lastAt = Date.now();
-            if (navigator.vibrate) navigator.vibrate(40);
-            onCodeRef.current(code);
+            if (fresh) {
+              if (navigator.vibrate) navigator.vibrate(40);
+              onCodeRef.current(code);
+            }
           }
         } catch {
           /* a frame failed to decode; try the next one */
@@ -373,7 +397,19 @@ function CameraScanner({ onCode, products, onClose }) {
           }
           setStatus('live');
         } else {
-          setStatus('no-detector');
+          try {
+            const [{ BrowserMultiFormatReader }, { DecodeHintType, BarcodeFormat }] = await Promise.all([import('@zxing/browser'), import('@zxing/library')]);
+            const hints = new Map();
+            hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+              BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E,
+              BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.ITF, BarcodeFormat.QR_CODE,
+            ]);
+            hints.set(DecodeHintType.TRY_HARDER, true);
+            zx = new BrowserMultiFormatReader(hints);
+            setStatus('live');
+          } catch {
+            setStatus('no-detector');
+          }
         }
       } catch {
         setStatus('no-camera');
@@ -396,8 +432,8 @@ function CameraScanner({ onCode, products, onClose }) {
   const message = {
     starting: 'Starting the camera…',
     live: 'Hold the barcode inside the frame. It scans by itself.',
-    'no-detector': 'Camera is on, but this browser cannot read barcodes from it. Chrome on Android can. Use the simulated scans below meanwhile.',
-    'no-camera': 'No camera available (or permission was refused). Simulated feed: tap a code below to scan it.',
+    'no-detector': 'The camera is on, but the barcode reader could not load. Check the internet connection and open the camera again.',
+    'no-camera': 'The camera could not start. Allow camera access for this site in your browser settings, then try again.',
   }[status];
 
   return (
@@ -414,9 +450,9 @@ function CameraScanner({ onCode, products, onClose }) {
         <div className="ims-laser absolute left-[13%] right-[13%] h-0.5 bg-red-500 shadow-[0_0_8px_2px_rgba(239,68,68,.7)]" />
       </div>
       <p className="mt-3 text-sm text-slate-600" role="status">{message}</p>
-      {samples.length > 0 && (
+      {samples.length > 0 && status !== 'live' && (
         <div className="mt-3">
-          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">Simulate a scan</p>
+          <p className="mb-2 text-xs font-medium text-slate-500">Test without a camera: tap a code to scan it</p>
           <div className="flex flex-wrap gap-2">
             {samples.map((s) => (
               <button key={s.code} type="button" onClick={() => onCode(s.code)} className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50">
@@ -510,6 +546,31 @@ export default function InventoryManagementSystem() {
   }, []);
 
   useScannerAutofocus(scannerRef, !writeOff && !detailId && !showGuide);
+
+  // A scanner gun types fast and ends with Enter. On screens with no scan box, catch it anyway
+  // and jump to the screen that handles it: box codes to Enter products, the rest to Sell.
+  const scanRef = useRef(null);
+  useEffect(() => {
+    let buf = '';
+    let last = 0;
+    const onKey = (e) => {
+      if (writeOff || detailId || showGuide) return;
+      if (scannerRef.current && document.body.contains(scannerRef.current)) return; // the scan box handles it
+      const a = document.activeElement;
+      if (a && a.closest && a.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const now = performance.now();
+      if (now - last > 100) buf = '';
+      last = now;
+      if (e.key === 'Enter') {
+        if (buf.length >= 4 && scanRef.current) { e.preventDefault(); scanRef.current(buf); }
+        buf = '';
+      } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        buf += e.key;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [writeOff, detailId, showGuide]);
   useEffect(() => saveJSON(KEYS.demo, isDemo), [isDemo]);
   useEffect(() => saveJSON(KEYS.name, userName.trim()), [userName]);
 
@@ -721,6 +782,12 @@ export default function InventoryManagementSystem() {
     log('error', `Unknown barcode ${code}.`, source);
   };
 
+  scanRef.current = (code) => {
+    const isBox = products.some((p) => p.box_barcode === code);
+    setTab(isBox ? 'delivery' : 'till');
+    handleScan(code, 'Scanner');
+  };
+
   /* --- Step 2: new product profile --- */
   const openDraft = (code = '') => {
     setDraft(blankDraft(code));
@@ -926,7 +993,7 @@ export default function InventoryManagementSystem() {
               className={`${btn.base} ${keyboardOn ? 'bg-slate-900 text-white' : btn.plain} hidden px-3 sm:inline-flex`}>
               <Icon name="keyboard" /><span className="sr-only">Keyboard</span>
             </button>
-            <button type="button" aria-pressed={cameraOn} onClick={() => setCameraOn((c) => !c)}
+            <button type="button" aria-pressed={cameraOn} aria-label="Camera" onClick={() => setCameraOn((c) => !c)}
               className={`${btn.base} ${cameraOn ? 'bg-slate-900 text-white' : btn.plain} px-3`}>
               <Icon name="camera" /><span className="hidden sm:inline">Camera</span>
             </button>
