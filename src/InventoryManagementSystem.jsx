@@ -8,7 +8,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
    • Barcode input: USB/Bluetooth scanner guns type into the always-focused
      scan bar and press Enter. Phones use the camera (BarcodeDetector,
      Chrome on Android) or the simulated scan buttons under the camera.
-   • Routing: box barcode → +1 box into the back room (blue, chime).
+   • Routing: box barcode → +1 box into the storeroom (blue, chime).
               packet barcode or till tile → −1 from the shelf (green, bleep).
    ===================================================================== */
 
@@ -18,6 +18,7 @@ const KEYS = {
   log: 'vibe_inventory_activity',
   welcomed: 'vibe_inventory_welcomed',
   demo: 'vibe_inventory_demo',
+  name: 'vibe_inventory_user_name',
 };
 
 /* ---------- small helpers ---------- */
@@ -216,6 +217,8 @@ const ICONS = {
   till: 'M4 4h16v6H4zM6 10v10h12V10M9 14h6',
   truck: 'M2 6h11v10H2zM13 9h4l3 3v4h-7M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   boxes: 'M3 7l9-4 9 4-9 4-9-4zM3 7v10l9 4 9-4V7M12 11v10',
+  home: 'M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
   money: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 9v.01M18 15v.01',
   alert: 'M12 3l10 18H2L12 3zM12 10v4M12 17v.01',
   close: 'M6 6l12 12M18 6L6 18',
@@ -432,18 +435,17 @@ function CameraScanner({ onCode, products, onClose }) {
    ===================================================================== */
 
 const TABS = [
+  { id: 'home', label: 'Home', icon: 'home' },
   { id: 'till', label: 'Sell', icon: 'till' },
-  { id: 'delivery', label: 'Receive', icon: 'truck' },
-  { id: 'stock', label: 'Stock', icon: 'boxes' },
-  { id: 'money', label: 'Money', icon: 'money' },
+  { id: 'delivery', label: 'Enter products', icon: 'boxes' },
+  { id: 'money', label: 'Accounts', icon: 'money' },
 ];
 
 // What each screen is for, in one plain sentence.
 const INTRO = {
   till: ['Sell', 'Scan the barcode on an item, or tap its button. Each one sold comes off your stock.'],
-  delivery: ['Receive stock', 'When a delivery arrives, scan each box. A new product is set up once, then remembered.'],
-  stock: ['My stock', 'Everything you have. Red means running low. Tap a product to see more or make changes.'],
-  money: ['Money', 'What you have made from sales, after the cost of the goods.'],
+  delivery: ['Enter products', 'When stock arrives, scan each box. A new product is set up once, then remembered. All your products are listed below.'],
+  money: ['Accounts', 'What you have made from sales, after the cost of the goods.'],
 };
 
 const blankDraft = (code = '') => ({
@@ -467,7 +469,7 @@ export default function InventoryManagementSystem() {
   const [activity, setActivity] = useState(() => loadJSON(KEYS.log, []));
 
   /* --- interface state --- */
-  const [tab, setTab] = useState('till');
+  const [tab, setTab] = useState('home');
   const [scanValue, setScanValue] = useState('');
   const [keyboardOn, setKeyboardOn] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
@@ -481,11 +483,11 @@ export default function InventoryManagementSystem() {
   const [undoStack, setUndoStack] = useState([]);
   const [search, setSearch] = useState('');
   const [lowOnly, setLowOnly] = useState(false);
-  const [bannerHidden, setBannerHidden] = useState(false);
   const [armed, setArmed] = useState(null); // two-tap confirmation key
   const [detailId, setDetailId] = useState(null); // product sheet with the full numbers
   const [showGuide, setShowGuide] = useState(() => !loadJSON(KEYS.welcomed, false));
   const [isDemo, setIsDemo] = useState(() => loadJSON(KEYS.demo, false) === true);
+  const [userName, setUserName] = useState(() => String(loadJSON(KEYS.name, '') || ''));
   const scannerRef = useRef(null);
   const draftNameRef = useRef(null);
 
@@ -509,6 +511,7 @@ export default function InventoryManagementSystem() {
 
   useScannerAutofocus(scannerRef, !writeOff && !detailId && !showGuide);
   useEffect(() => saveJSON(KEYS.demo, isDemo), [isDemo]);
+  useEffect(() => saveJSON(KEYS.name, userName.trim()), [userName]);
 
   useEffect(() => {
     if (!armed) return undefined;
@@ -534,8 +537,25 @@ export default function InventoryManagementSystem() {
 
   /* --- derived data --- */
   const lowItems = useMemo(() => products.filter(isLow).sort((a, b) => a.shelf_stock - b.shelf_stock), [products]);
-  const lowKey = lowItems.map((p) => p.id).join(',');
-  useEffect(() => setBannerHidden(false), [lowKey]);
+
+  const today = useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const sales = transactions.filter((t) => t.type === 'SALE' && t.t >= start.getTime());
+    return { items: sales.reduce((n, t) => n + t.qty, 0), total: sales.reduce((n, t) => n + t.revenue, 0) };
+  }, [transactions]);
+
+  // Things the owner should do something about, most urgent first.
+  const attention = useMemo(() => products
+    .filter((p) => isLow(p))
+    .sort((a, b) => a.shelf_stock - b.shelf_stock)
+    .map((p) => {
+      const hasSpare = p.storeroom_stock > 0;
+      if (p.shelf_stock < 1 && !hasSpare) return { p, text: `${p.name}: sold out. Order more.`, act: null };
+      if (p.shelf_stock < 1) return { p, text: `${p.name}: none left in the shop.`, act: 'unpack' };
+      if (hasSpare) return { p, text: `${p.name}: only ${p.shelf_stock} left in the shop.`, act: 'unpack' };
+      return { p, text: `${p.name}: only ${p.shelf_stock} left. Order more.`, act: null };
+    }), [products]);
 
   const tiles = useMemo(() => products.filter((p) => p.quick_tile).sort((a, b) => a.name.localeCompare(b.name)), [products]);
   const pendingProduct = products.find((p) => p.id === pendingLinkId) || null;
@@ -596,8 +616,8 @@ export default function InventoryManagementSystem() {
       products.map((x) => (x.id === p.id ? { ...x, storeroom_stock: x.storeroom_stock + units } : x)),
       [mkTx('DELIVERY', p, units, { cost: p.bulk_buying_price, note: units > 1 ? '1 box' : '1 unit' })]);
     log('delivery', units > 1
-      ? `Received 1 box of ${p.name}: ${units} units into the back room.`
-      : `Received 1 ${p.name} into the back room.`, source);
+      ? `Received 1 box of ${p.name}: ${units} units into the storeroom.`
+      : `Received 1 ${p.name} into the storeroom.`, source);
     signal('delivery');
   };
 
@@ -605,8 +625,8 @@ export default function InventoryManagementSystem() {
     if (p.shelf_stock < 1) {
       signal('error');
       log('error', p.storeroom_stock > 0
-        ? `${p.name}: the shelf is empty. Open a box from the back room first (${describeBack(p)} there).`
-        : `${p.name} is sold out: none on the shelf or in the back room.`, source);
+        ? `${p.name}: the shelf is empty. Open a box from the storeroom first (${describeBack(p)} there).`
+        : `${p.name} is sold out: none on the shelf or in the storeroom.`, source);
       return;
     }
     const left = p.shelf_stock - 1;
@@ -626,7 +646,7 @@ export default function InventoryManagementSystem() {
         shelf_stock: x.shelf_stock + qty,
         item_barcode: linkCode || x.item_barcode,
       } : x)),
-      [mkTx('MOVE', p, qty, { note: linkCode ? `packet barcode ${linkCode} linked` : 'back room → shelf' })]);
+      [mkTx('MOVE', p, qty, { note: linkCode ? `packet barcode ${linkCode} linked` : 'storeroom → shelf' })]);
     if (linkCode) log('link', `Linked packet barcode ${linkCode} to ${p.name}. Scanning it now sells 1.`, source);
     log('move', `Opened ${p.units_per_box > 1 && qty === p.units_per_box ? '1 box of ' : ''}${p.name}: ${qty} moved to the shelf (${p.shelf_stock + qty} there now).`, source);
     signal('delivery');
@@ -636,7 +656,7 @@ export default function InventoryManagementSystem() {
   const openBox = (p, source = 'Screen') => {
     if (p.storeroom_stock < 1) {
       signal('error');
-      log('error', `There is no ${p.name} in the back room to open.`, source);
+      log('error', `There is no ${p.name} in the storeroom to open.`, source);
       return;
     }
     if (!p.item_barcode && !p.quick_tile) {
@@ -755,7 +775,7 @@ export default function InventoryManagementSystem() {
     });
     commit(`adding ${name}`, [...products, product],
       units > 0 ? [mkTx('DELIVERY', product, units, { cost: boxes * cost, note: `first delivery: ${plural(boxes, isBox ? 'box' : 'unit', isBox ? 'boxes' : 'units')}` })] : []);
-    log('delivery', `Set up ${name}. ${plural(units, 'unit')} put ${toShelf ? 'on the shop shelf' : 'in the back room'}.`, 'Form');
+    log('delivery', `Set up ${name}. ${plural(units, 'unit')} put ${toShelf ? 'on the shop shelf' : 'in the storeroom'}.`, 'Form');
     signal('delivery');
     setDraft(null);
     focusScanner();
@@ -771,7 +791,7 @@ export default function InventoryManagementSystem() {
     const qty = toInt(writeOff.qty, 0);
     const fromShelf = writeOff.from === 'shelf';
     const available = fromShelf ? p.shelf_stock : p.storeroom_stock;
-    const where = fromShelf ? 'on the shelf' : 'in the back room';
+    const where = fromShelf ? 'on the shelf' : 'in the storeroom';
     if (qty < 1 || qty > available) {
       setWriteOff({ ...writeOff, error: qty < 1 ? 'Enter how many pieces to write off.' : `Only ${available} ${where}.` });
       return;
@@ -812,7 +832,7 @@ export default function InventoryManagementSystem() {
   const loadSample = () => {
     commit('loading the examples', [...products, ...sampleShop()]);
     setIsDemo(true);
-    setTab('till');
+    setTab('home');
     log('info', 'Added 7 example products. Try tapping “Bread loaf” to sell one.');
     chirp('notice');
     closeGuide();
@@ -947,17 +967,79 @@ export default function InventoryManagementSystem() {
       <p className="text-lg font-semibold">Your shop is empty</p>
       <p className="mx-auto mt-1 max-w-md text-slate-600">Start by adding the stock you have. Or try it first with example products. You can clear them later.</p>
       <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
-        <button type="button" onClick={() => { setTab('delivery'); openDraft(''); }} className={`${btn.base} ${btn.primary}`}>Add my first product</button>
+        <button type="button" onClick={() => { setTab('delivery'); openDraft(''); }} className={`${btn.base} ${btn.primary}`}>Enter my first product</button>
         <button type="button" onClick={loadSample} className={`${btn.base} ${btn.plain}`}>Try with examples</button>
       </div>
     </section>
   );
 
+  const renderHome = () => {
+    const name = userName.trim();
+    const dateText = new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+    const ok = attention.length === 0;
+    const sold = today.items > 0
+      ? `Today you sold ${plural(today.items, 'item')} for ${fmt(today.total)}.`
+      : 'No sales yet today.';
+    const stockLine = products.length === 0 ? '' : ok
+      ? `All ${plural(products.length, 'product')} have enough stock.`
+      : `${plural(products.length - attention.length, 'product')} of ${products.length} have enough stock.`;
+    return (
+      <>
+        <div className="px-1 pt-2">
+          <h1 className="text-3xl font-semibold tracking-tight">Hie {name || 'there'}</h1>
+          <p className="mt-1 text-slate-500">{dateText}</p>
+        </div>
+
+        {products.length === 0 ? renderEmptyShop() : ok ? (
+          <section className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+            <div className="flex items-center gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Icon name="check" className="h-6 w-6" /></span>
+              <p className="text-xl font-semibold">Everything looks good.</p>
+            </div>
+            <p className="mt-3 text-slate-600">{sold} {stockLine}</p>
+          </section>
+        ) : (
+          <section className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-amber-300">
+            <div className="flex items-center gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700"><Icon name="alert" className="h-6 w-6" /></span>
+              <p className="text-xl font-semibold">{attention.length === 1 ? '1 thing needs your attention' : `${attention.length} things need your attention`}</p>
+            </div>
+            <ul className="mt-4 divide-y divide-slate-100">
+              {attention.map(({ p, text, act }) => (
+                <li key={p.id} className="flex flex-wrap items-center gap-3 py-3">
+                  <AlertDot />
+                  <span className="min-w-0 flex-1">{text}</span>
+                  {act === 'unpack' && (
+                    <button type="button" onClick={() => moveToShelf(p, 'Home')} className={`${btn.base} ${btn.plain}`}>
+                      {p.units_per_box > 1 ? 'Unpack a box' : 'Bring one out'}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 border-t border-slate-100 pt-3 text-slate-600">{sold}</p>
+          </section>
+        )}
+
+        {products.length > 0 && (
+          <div className="grid grid-cols-2 gap-3">
+            <button type="button" onClick={() => setTab('till')} className="flex min-h-[96px] flex-col items-start justify-between rounded-2xl bg-blue-600 p-4 text-left text-white shadow-sm active:scale-[.98]">
+              <Icon name="till" className="h-6 w-6" /><span className="text-lg font-semibold">Sell</span>
+            </button>
+            <button type="button" onClick={() => setTab('delivery')} className="flex min-h-[96px] flex-col items-start justify-between rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-200 active:scale-[.98]">
+              <Icon name="boxes" className="h-6 w-6 text-blue-700" /><span className="text-lg font-semibold">Enter products</span>
+            </button>
+          </div>
+        )}
+      </>
+    );
+  };
+
   const renderIntro = () => (
     <div className="px-1">
       <h1 className="text-2xl font-semibold tracking-tight">{INTRO[tab][0]}</h1>
       <p className="mt-1 text-slate-600">{INTRO[tab][1]}</p>
-      {(tab === 'stock' || tab === 'money') && undoStack.length > 0 && (
+      {tab === 'money' && undoStack.length > 0 && (
         <button type="button" onClick={undo} className="mt-2 inline-flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900">
           <Icon name="undo" className="h-4 w-4" />Undo {undoStack[0].label}
         </button>
@@ -967,9 +1049,9 @@ export default function InventoryManagementSystem() {
 
   const renderGuide = () => {
     const steps = [
-      ['truck', 'When stock arrives', 'Go to Receive and scan the box. Octavious adds it to your stock.'],
+      ['boxes', 'When stock arrives', 'Go to Enter products and scan the box. Octavious adds it to your stock.'],
       ['till', 'When you sell', 'Go to Sell and scan the item, or tap its button. One comes off your stock.'],
-      ['alert', 'When something runs low', 'A yellow bar at the top tells you what to reorder.'],
+      ['home', 'Every day', 'Home tells you if everything looks good, or what needs your attention.'],
     ];
     const fresh = products.length === 0;
     return (
@@ -978,6 +1060,9 @@ export default function InventoryManagementSystem() {
           className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
           <h2 id="guide-title" className="text-2xl font-semibold tracking-tight">Welcome to Octavious</h2>
           <p className="mt-2 text-slate-600">It keeps count of everything in your shop, so you always know what you have, what sold, and what to reorder.</p>
+          <label htmlFor="guide-name" className="mt-5 block text-sm font-medium text-slate-700">What should we call you?</label>
+          <input id="guide-name" value={userName} onChange={(e) => setUserName(e.target.value)} placeholder="Your first name" autoComplete="given-name"
+            className="mt-1 h-12 w-full rounded-xl border border-slate-300 px-4 text-base outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
           <ol className="mt-5 space-y-4">
             {steps.map(([icon, title, text], i) => (
               <li key={title} className="flex gap-4">
@@ -994,7 +1079,7 @@ export default function InventoryManagementSystem() {
             {fresh ? (
               <>
                 <button type="button" onClick={loadSample} className={`${btn.base} ${btn.primary}`}>Try it with example products</button>
-                <button type="button" onClick={() => { closeGuide(); setTab('delivery'); }} className={`${btn.base} ${btn.plain}`}>Start with my own products</button>
+                <button type="button" onClick={() => { closeGuide(); setTab('home'); }} className={`${btn.base} ${btn.plain}`}>Start with my own products</button>
               </>
             ) : (
               <button type="button" onClick={closeGuide} className={`${btn.base} ${btn.primary}`}>Got it</button>
@@ -1008,7 +1093,7 @@ export default function InventoryManagementSystem() {
   const renderTill = () => (
     <>
       {products.length === 0 ? renderEmptyShop() : tiles.length === 0 ? (
-        <p className="px-1 text-sm text-slate-500">Scan an item to sell it. Goods without a barcode can get a button here: open them on the Stock screen and turn on “Till button”.</p>
+        <p className="px-1 text-sm text-slate-500">Scan an item to sell it. Goods without a barcode can get a button here: open them under Enter products and turn on “Till button”.</p>
       ) : (
         <section>
           <h2 className="mb-3 px-1 text-sm font-medium text-slate-500">Tap to sell</h2>
@@ -1137,7 +1222,7 @@ export default function InventoryManagementSystem() {
                   </Field>
                   <Field label="Put this delivery" htmlFor="ims-place">
                     <select id="ims-place" value={d.place} onChange={set('place')} className={inputCls(false)}>
-                      <option value="storeroom">In the back room</option>
+                      <option value="storeroom">In the storeroom</option>
                       <option value="shelf">Straight on the shop shelf</option>
                     </select>
                   </Field>
@@ -1181,7 +1266,7 @@ export default function InventoryManagementSystem() {
             </div>
           </div>
           {waitingInBack.length === 0 ? (
-            <p className="p-4 text-sm text-slate-500">Nothing is waiting in the back room.</p>
+            <p className="p-4 text-sm text-slate-500">Nothing is waiting in the storeroom.</p>
           ) : (
             <ul className="divide-y divide-slate-100">
               {waitingInBack.map((p) => {
@@ -1269,7 +1354,7 @@ export default function InventoryManagementSystem() {
           </div>
           <dl className="mt-3 divide-y divide-slate-100 text-sm">
             {row('On the shelf', p.shelf_stock)}
-            {row('In the back room', describeBack(p))}
+            {row('In the storeroom', describeBack(p))}
             {row('Sells for', fmt(p.unit_selling_price))}
             {row('Costs you', `${fmt(unitCost(p))} each`)}
             <div className="flex items-center justify-between gap-4 py-3">
@@ -1295,7 +1380,7 @@ export default function InventoryManagementSystem() {
           )}
           <div className="mt-5 grid gap-2">
             <button type="button" disabled={p.storeroom_stock < 1} onClick={() => { setDetailId(null); openBox(p); }} className={`${btn.base} ${btn.primary}`}>
-              {p.storeroom_stock < 1 ? 'Nothing in the back room' : p.units_per_box > 1 ? 'Open a box onto the shelf' : 'Move one to the shelf'}
+              {p.storeroom_stock < 1 ? 'Nothing in the storeroom' : p.units_per_box > 1 ? 'Open a box onto the shelf' : 'Move one to the shelf'}
             </button>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" disabled={p.storeroom_stock + p.shelf_stock < 1} onClick={() => { setDetailId(null); startWriteOff(p); }} className={`${btn.base} ${btn.plain}`}>Write off</button>
@@ -1425,21 +1510,6 @@ export default function InventoryManagementSystem() {
             ))}
           </nav>
         </div>
-
-        {lowItems.length > 0 && !bannerHidden && (
-          <div className="border-t border-amber-200 bg-amber-100 shadow-sm" role="alert">
-            <div className="mx-auto flex max-w-4xl items-center gap-3 px-4 py-2 text-sm text-amber-950">
-              <Icon name="alert" className="h-5 w-5 shrink-0 text-amber-700" />
-              <p className="min-w-0 flex-1 truncate">
-                <b>Running low:</b> {lowItems.slice(0, 4).map((p) => p.name).join(', ')}{lowItems.length > 4 ? '…' : ''}
-              </p>
-              <button type="button" onClick={() => { setTab('stock'); setLowOnly(true); }} className="shrink-0 rounded-md px-2 py-1 font-semibold text-amber-900 underline underline-offset-2 hover:bg-amber-200">View</button>
-              <button type="button" onClick={() => setBannerHidden(true)} className="shrink-0 rounded-md p-1 text-amber-800 hover:bg-amber-200" aria-label="Hide warning">
-                <Icon name="close" className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        )}
       </header>
 
       <main className="mx-auto max-w-4xl px-4 pb-28 pt-5 md:pb-12">
@@ -1450,12 +1520,18 @@ export default function InventoryManagementSystem() {
               <button type="button" onClick={clearExamples} className="font-semibold underline underline-offset-2">Clear them and start my shop</button>
             </div>
           )}
-          {renderIntro()}
+          {tab !== 'home' && renderIntro()}
           {(tab === 'till' || tab === 'delivery' || pendingLinkId) && products.length + (tab === 'delivery' ? 1 : 0) > 0 && renderScanner()}
           {cameraOn && <CameraScanner products={products} onCode={(c) => handleScan(c, 'Camera')} onClose={() => setCameraOn(false)} />}
+          {tab === 'home' && renderHome()}
           {tab === 'till' && renderTill()}
           {tab === 'delivery' && renderDelivery()}
-          {tab === 'stock' && renderStock()}
+          {tab === 'delivery' && products.length > 0 && (
+            <>
+              <h2 className="px-1 pt-2 text-lg font-semibold">Your products</h2>
+              {renderStock()}
+            </>
+          )}
           {tab === 'money' && renderMoney()}
         </div>
       </main>
@@ -1466,7 +1542,7 @@ export default function InventoryManagementSystem() {
             className={`relative flex min-h-[60px] flex-col items-center justify-center gap-1 text-xs font-semibold ${tab === t.id ? 'text-blue-700' : 'text-slate-500'}`}>
             <Icon name={t.icon} />
             {t.label}
-            {t.id === 'stock' && lowItems.length > 0 && (
+            {t.id === 'home' && attention.length > 0 && (
               <span className="absolute right-[calc(50%-22px)] top-2 h-2 w-2 rounded-full bg-red-600" />
             )}
           </button>
@@ -1486,7 +1562,7 @@ export default function InventoryManagementSystem() {
               <fieldset>
                 <legend className="mb-1 text-sm font-medium text-slate-700">Take it from</legend>
                 <div className="grid grid-cols-2 gap-2">
-                  {[['shelf', 'Shop shelf', woProduct.shelf_stock], ['storeroom', 'Back room', woProduct.storeroom_stock]].map(([k, t, n]) => (
+                  {[['shelf', 'Shop shelf', woProduct.shelf_stock], ['storeroom', 'Storeroom', woProduct.storeroom_stock]].map(([k, t, n]) => (
                     <label key={k} className={`cursor-pointer rounded-lg border p-3 ${writeOff.from === k ? 'border-blue-500 bg-blue-50 ring-1 ring-blue-500' : 'border-slate-300'} ${n < 1 ? 'opacity-50' : ''}`}>
                       <input type="radio" name="from" className="sr-only" checked={writeOff.from === k} disabled={n < 1} onChange={() => setWriteOff({ ...writeOff, from: k, error: '' })} />
                       <span className="block text-sm font-semibold">{t}</span>
