@@ -269,7 +269,7 @@ function Card({ title, aside, children, className = '' }) {
   return (
     <section className={`w11-card ${className}`}>
       {title && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/10 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
           <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
           {aside}
         </div>
@@ -1183,7 +1183,7 @@ export default function InventoryManagementSystem() {
       {activity.length > 0 && (
         <section className="pt-2">
           <h2 className="mb-2 text-sm font-medium text-slate-500">Just now</h2>
-          <ol className="divide-y divide-black/10 border-y border-black/10">
+          <ol>
             {activity.slice(0, 5).map((a) => (
               <li key={a.id} className="flex items-start gap-3 py-3 text-sm">
                 <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${eventDot[a.kind] || 'bg-slate-400'}`} />
@@ -1227,8 +1227,8 @@ export default function InventoryManagementSystem() {
         )}
 
         {d ? (
-          <section className="w11-card">
-            <div className="flex items-center gap-3 border-b border-black/10 py-3">
+          <section>
+            <div className="flex items-center gap-3 pt-3 pb-2">
               <StepTag n="2" />
               <h2 className="text-sm font-semibold">Step 2: Set up this product</h2>
               <button type="button" onClick={() => setDraft(null)} className="ml-auto text-sm text-slate-500 hover:text-slate-900">Cancel</button>
@@ -1322,8 +1322,8 @@ export default function InventoryManagementSystem() {
           </p>
         )}
 
-        <section className="w11-card">
-          <div className="flex items-center gap-3 border-b border-black/10 py-3">
+        <section>
+          <div className="flex items-center gap-3 pt-3 pb-2">
             <StepTag n="3" />
             <div>
               <h2 className="text-sm font-semibold">Step 3: Put stock on the shelf</h2>
@@ -1333,7 +1333,7 @@ export default function InventoryManagementSystem() {
           {waitingInBack.length === 0 ? (
             <p className="py-4 text-sm text-slate-500">Nothing is waiting in the storeroom.</p>
           ) : (
-            <ul className="divide-y divide-slate-100">
+            <ul>
               {waitingInBack.map((p) => {
                 const waiting = pendingLinkId === p.id;
                 return (
@@ -1375,7 +1375,7 @@ export default function InventoryManagementSystem() {
               )}
               <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.primary} rounded-lg`}>Add</button>
             </div>
-            <ul className="divide-y divide-black/10 border-y border-black/10">
+            <ul>
               {shown.map((p) => {
                 const st = statusOf(p);
                 return (

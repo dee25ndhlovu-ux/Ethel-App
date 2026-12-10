@@ -62,7 +62,7 @@ input, textarea { caret-color: #0067c0; }
     content: ''; position: absolute; left: 0; top: 50%; height: 16px; margin-top: -8px; width: 3px; border-radius: 2px; background: var(--acc);
   }
   /* No boxes: sections sit straight on the page, separated by thin lines. */
-  .w11-card { background: transparent; border-top: 1px solid rgba(0, 0, 0, 0.1); border-bottom: 1px solid rgba(0, 0, 0, 0.1); border-radius: 0; }
+  .w11-card { background: transparent; }
   .w11-std {
     background: rgba(255, 255, 255, 0.82); color: #1a1a1a;
     border: 1px solid var(--stroke); border-bottom-color: var(--stroke-strong);
