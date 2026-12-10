@@ -197,13 +197,13 @@ function useScannerAutofocus(ref, enabled) {
 const CSS = `
 @keyframes imsFlash { from { opacity: 1 } to { opacity: 0 } }
 .ims-flash { animation: imsFlash .7s ease-out forwards }
-@keyframes imsRow { 0%,100% { background-color: #fdf3f4 } 50% { background-color: #fbd3d6 } }
+@keyframes imsRow { 0%,100% { background-color: transparent } 50% { background-color: rgba(196, 43, 28, .09) } }
 .ims-row-alert { animation: imsRow 1.4s ease-in-out infinite }
 @keyframes imsLaser { 0%,100% { top: 12% } 50% { top: 84% } }
 .ims-laser { animation: imsLaser 2.2s ease-in-out infinite }
 @media (prefers-reduced-motion: reduce) {
   .ims-flash { animation-duration: .01s }
-  .ims-row-alert { animation: none; background-color: #fde7e9 }
+  .ims-row-alert { animation: none; background-color: rgba(196, 43, 28, .06) }
   .ims-laser { animation: none; top: 50% }
 }
 `;
@@ -267,14 +267,14 @@ const btn = {
 
 function Card({ title, aside, children, className = '' }) {
   return (
-    <section className={`rounded-lg w11-card ${className}`}>
+    <section className={`w11-card ${className}`}>
       {title && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/5 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/10 py-3">
           <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
           {aside}
         </div>
       )}
-      <div className="p-4">{children}</div>
+      <div className="py-4">{children}</div>
     </section>
   );
 }
@@ -963,11 +963,9 @@ export default function InventoryManagementSystem() {
       : onDelivery
         ? '🚚 Step 1: Scan the barcode on the box that arrived'
         : 'Scan or type a barcode';
-    const frame = linking
-      ? 'border-amber-300 bg-amber-50'
-      : onDelivery ? 'border-blue-200 bg-blue-50' : 'w11-card border-transparent';
+    const frame = linking ? 'text-amber-900' : '';
     return (
-      <section className={`rounded-lg border p-4 ${frame}`}>
+      <section className={frame}>
         <form onSubmit={(e) => { e.preventDefault(); handleScan(scanValue, 'Scanner'); setScanValue(''); }}>
           <label htmlFor="ims-scan" className={`mb-2 flex items-center gap-2 font-semibold ${onDelivery ? 'text-base text-blue-900 sm:text-lg' : 'text-sm text-slate-800'}`}>
             {!onDelivery && <Icon name="scan" className="h-4 w-4" />}
@@ -1030,7 +1028,7 @@ export default function InventoryManagementSystem() {
   };
 
   const renderEmptyShop = () => (
-    <section className="rounded-lg bg-white p-6 text-center shadow-sm ring-1 ring-slate-200">
+    <section className="py-6 text-center">
       <p className="text-lg font-semibold">Your shop is empty</p>
       <p className="mx-auto mt-1 max-w-md text-slate-600">Start by adding the stock you have. Or try it first with example products. You can clear them later.</p>
       <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
@@ -1052,13 +1050,13 @@ export default function InventoryManagementSystem() {
       : `${plural(products.length - attention.length, 'product')} of ${products.length} have enough stock.`;
     return (
       <>
-        <div className="px-1 pt-2">
+        <div className="pt-2">
           <h1 className="text-[28px] font-semibold leading-tight md:text-[40px]">Hie {name || 'there'}</h1>
           <p className="mt-1 text-slate-500">{dateText}</p>
         </div>
 
         {products.length === 0 ? renderEmptyShop() : ok ? (
-          <section className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-slate-200">
+          <section className="py-2">
             <div className="flex items-center gap-3">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Icon name="check" className="h-6 w-6" /></span>
               <p className="text-xl font-semibold">Everything looks good.</p>
@@ -1066,12 +1064,12 @@ export default function InventoryManagementSystem() {
             <p className="mt-3 text-slate-600">{sold} {stockLine}</p>
           </section>
         ) : (
-          <section className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-amber-300">
+          <section className="py-2">
             <div className="flex items-center gap-3">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700"><Icon name="alert" className="h-6 w-6" /></span>
               <p className="text-xl font-semibold">{attention.length === 1 ? '1 thing needs your attention' : `${attention.length} things need your attention`}</p>
             </div>
-            <ul className="mt-4 divide-y divide-slate-100">
+            <ul className="mt-4 divide-y divide-black/10 border-y border-black/10">
               {attention.map(({ p, text, act }) => (
                 <li key={p.id} className="flex flex-wrap items-center gap-3 py-3">
                   <AlertDot />
@@ -1084,17 +1082,17 @@ export default function InventoryManagementSystem() {
                 </li>
               ))}
             </ul>
-            <p className="mt-3 border-t border-slate-100 pt-3 text-slate-600">{sold}</p>
+            <p className="mt-3 text-slate-600">{sold}</p>
           </section>
         )}
 
         {products.length > 0 && (
-          <div className="grid grid-cols-2 gap-3">
-            <button type="button" onClick={() => setTab('till')} className="flex min-h-[96px] flex-col items-start justify-between rounded-lg bg-blue-600 p-4 text-left text-white shadow-sm active:scale-[.98]">
-              <Icon name="till" className="h-6 w-6" /><span className="text-lg font-semibold">Sell</span>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={() => setTab('till')} className={`${btn.base} ${btn.primary} px-5`}>
+              <Icon name="till" />Sell
             </button>
-            <button type="button" onClick={() => setTab('delivery')} className="flex min-h-[96px] flex-col items-start justify-between rounded-lg bg-white p-4 text-left shadow-sm ring-1 ring-slate-200 active:scale-[.98]">
-              <Icon name="boxes" className="h-6 w-6 text-blue-700" /><span className="text-lg font-semibold">Enter products</span>
+            <button type="button" onClick={() => setTab('delivery')} className={`${btn.base} ${btn.plain} px-5`}>
+              <Icon name="boxes" />Enter products
             </button>
           </div>
         )}
@@ -1103,7 +1101,7 @@ export default function InventoryManagementSystem() {
   };
 
   const renderIntro = () => (
-    <div className="px-1">
+    <div className="">
       <h1 className="text-[28px] font-semibold leading-tight">{INTRO[tab][0]}</h1>
       <p className="mt-1 text-slate-600">{INTRO[tab][1]}</p>
       {tab === 'money' && undoStack.length > 0 && (
@@ -1160,17 +1158,17 @@ export default function InventoryManagementSystem() {
   const renderTill = () => (
     <>
       {products.length === 0 ? renderEmptyShop() : tiles.length === 0 ? (
-        <p className="px-1 text-sm text-slate-500">Scan an item to sell it. Goods without a barcode can get a button here: open them under Enter products and turn on “Till button”.</p>
+        <p className="text-sm text-slate-500">Scan an item to sell it. Goods without a barcode can get a button here: open them under Enter products and turn on “Till button”.</p>
       ) : (
         <section>
-          <h2 className="mb-3 px-1 text-sm font-medium text-slate-500">Tap to sell</h2>
+          <h2 className="mb-3 text-sm font-medium text-slate-500">Tap to sell</h2>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {tiles.map((p) => {
               const st = statusOf(p);
               const empty = p.shelf_stock < 1;
               return (
                 <button key={p.id} type="button" onClick={() => sellOne(p, 'Till button')}
-                  className={`flex min-h-[112px] flex-col justify-between rounded-lg p-4 text-left transition active:scale-[.98] ${empty ? 'bg-slate-200/60 text-slate-400' : 'w11-card hover:ring-slate-300'}`}>
+                  className={`flex min-h-[112px] flex-col justify-between rounded-lg p-4 text-left transition active:scale-[.98] border ${empty ? 'border-black/5 text-slate-400' : 'border-black/15 hover:bg-white/50'}`}>
                   <span className={`text-base font-semibold leading-snug ${empty ? 'text-slate-500' : 'text-slate-900'}`}>{p.name}</span>
                   <span className="flex items-end justify-between gap-2">
                     <span className="text-lg font-semibold tabular-nums">{fmt(p.unit_selling_price)}</span>
@@ -1184,8 +1182,8 @@ export default function InventoryManagementSystem() {
       )}
       {activity.length > 0 && (
         <section className="pt-2">
-          <h2 className="mb-2 px-1 text-sm font-medium text-slate-500">Just now</h2>
-          <ol className="divide-y divide-slate-100 rounded-lg bg-white px-4 shadow-sm ring-1 ring-slate-200">
+          <h2 className="mb-2 text-sm font-medium text-slate-500">Just now</h2>
+          <ol className="divide-y divide-black/10 border-y border-black/10">
             {activity.slice(0, 5).map((a) => (
               <li key={a.id} className="flex items-start gap-3 py-3 text-sm">
                 <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${eventDot[a.kind] || 'bg-slate-400'}`} />
@@ -1216,7 +1214,7 @@ export default function InventoryManagementSystem() {
       <>
 
         {noBoxCode.length > 0 && (
-          <div className="px-1">
+          <div className="">
             <p className="mb-2 text-sm text-slate-500">No barcode on the box? Tap to receive one:</p>
             <div className="flex flex-wrap gap-2">
               {noBoxCode.map((p) => (
@@ -1229,13 +1227,13 @@ export default function InventoryManagementSystem() {
         )}
 
         {d ? (
-          <section className="rounded-lg w11-card">
-            <div className="flex items-center gap-3 border-b border-black/5 px-4 py-3">
+          <section className="w11-card">
+            <div className="flex items-center gap-3 border-b border-black/10 py-3">
               <StepTag n="2" />
               <h2 className="text-sm font-semibold">Step 2: Set up this product</h2>
               <button type="button" onClick={() => setDraft(null)} className="ml-auto text-sm text-slate-500 hover:text-slate-900">Cancel</button>
             </div>
-            <form onSubmit={submitDraft} noValidate className="grid gap-4 p-4 sm:grid-cols-2">
+            <form onSubmit={submitDraft} noValidate className="grid gap-4 py-4 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <Field label="Product name" htmlFor="ims-name" error={draftErrors.name}>
                   <input id="ims-name" ref={draftNameRef} value={d.name} onChange={set('name')} className={inputCls(draftErrors.name)} placeholder="e.g. Maputi 50g" autoComplete="off" />
@@ -1302,7 +1300,7 @@ export default function InventoryManagementSystem() {
                 </div>
               </details>
 
-              <div className="rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-slate-700 sm:col-span-2" aria-live="polite">
+              <div className="py-1 text-sm text-slate-700 sm:col-span-2" aria-live="polite">
                 {Number.isFinite(pieceCost) && Number.isFinite(piecePrice) && piecePrice > 0 ? (
                   margin < 0
                     ? <span className="text-red-700">You lose <b className="tabular-nums">{fmt(-margin)}</b> on every piece at this price.</span>
@@ -1316,7 +1314,7 @@ export default function InventoryManagementSystem() {
             </form>
           </section>
         ) : (
-          <p className="flex items-start gap-3 px-1 text-sm text-slate-500">
+          <p className="flex items-start gap-3 text-sm text-slate-500">
             <StepTag n="2" />
             <span className="pt-0.5">A box you have never had before opens a short setup form here.{' '}
               <button type="button" onClick={() => openDraft('')} className="font-medium text-blue-700 underline underline-offset-2">Set one up by hand</button>
@@ -1324,8 +1322,8 @@ export default function InventoryManagementSystem() {
           </p>
         )}
 
-        <section className="rounded-lg w11-card">
-          <div className="flex items-center gap-3 border-b border-black/5 px-4 py-3">
+        <section className="w11-card">
+          <div className="flex items-center gap-3 border-b border-black/10 py-3">
             <StepTag n="3" />
             <div>
               <h2 className="text-sm font-semibold">Step 3: Put stock on the shelf</h2>
@@ -1333,13 +1331,13 @@ export default function InventoryManagementSystem() {
             </div>
           </div>
           {waitingInBack.length === 0 ? (
-            <p className="p-4 text-sm text-slate-500">Nothing is waiting in the storeroom.</p>
+            <p className="py-4 text-sm text-slate-500">Nothing is waiting in the storeroom.</p>
           ) : (
             <ul className="divide-y divide-slate-100">
               {waitingInBack.map((p) => {
                 const waiting = pendingLinkId === p.id;
                 return (
-                  <li key={p.id} className={`flex items-center gap-3 px-4 py-3 ${waiting ? 'bg-amber-50' : ''}`}>
+                  <li key={p.id} className={`flex items-center gap-3 py-3`}>
                     <div className="min-w-0 flex-1">
                       <p className="flex items-center gap-2 font-medium">{isLow(p) && <AlertDot />}<span className="truncate">{p.name}</span></p>
                       <p className="text-sm text-slate-500">{waiting ? 'Scan one packet now to link it' : `${describeBack(p)} waiting`}</p>
@@ -1377,12 +1375,12 @@ export default function InventoryManagementSystem() {
               )}
               <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.primary} rounded-lg`}>Add</button>
             </div>
-            <ul className="divide-y divide-slate-100 overflow-hidden rounded-lg w11-card">
+            <ul className="divide-y divide-black/10 border-y border-black/10">
               {shown.map((p) => {
                 const st = statusOf(p);
                 return (
                   <li key={p.id} className={isLow(p) ? 'ims-row-alert' : ''}>
-                    <button type="button" onClick={() => setDetailId(p.id)} className="flex min-h-[60px] w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50/70">
+                    <button type="button" onClick={() => setDetailId(p.id)} className="flex min-h-[60px] w-full items-center gap-3 py-3 text-left hover:bg-white/40">
                       {isLow(p) && <AlertDot />}
                       <span className="min-w-0 flex-1 truncate font-medium">{p.name}</span>
                       <span className={`text-sm ${st.tone}`}>{st.word}</span>
@@ -1466,7 +1464,7 @@ export default function InventoryManagementSystem() {
     const lossy = finance.net < 0;
     return (
       <>
-        <section className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-slate-200">
+        <section className="py-2">
           <p className="text-sm text-slate-500">{lossy ? 'Loss so far' : 'Profit so far'}</p>
           <p className={`mt-1 text-[40px] font-semibold leading-tight tabular-nums ${lossy ? 'text-red-600' : 'text-slate-900'}`}>{fmt(Math.abs(finance.net))}</p>
           <p className="mt-3 max-w-prose text-sm leading-relaxed text-slate-600">
@@ -1476,12 +1474,12 @@ export default function InventoryManagementSystem() {
           </p>
         </section>
 
-        <details className="group rounded-lg w11-card">
-          <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
+        <details className="group border-y border-black/10">
+          <summary className="flex cursor-pointer list-none items-center justify-between py-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
             Full breakdown
             <svg viewBox="0 0 24 24" className="h-4 w-4 text-slate-400 transition group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
           </summary>
-          <div className="space-y-6 border-t border-slate-100 px-5 py-5">
+          <div className="space-y-6 border-t border-black/10 py-5">
             <dl className="divide-y divide-slate-100 text-sm">
               {[
                 ['Gross revenue', finance.revenue],
@@ -1597,7 +1595,7 @@ export default function InventoryManagementSystem() {
           <div className="mx-auto max-w-3xl">
             <div className="space-y-5">
               {isDemo && products.length > 0 && (
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-blue-200 bg-blue-50/90 px-4 py-3 text-sm text-blue-900">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-700">
                   <span className="flex-1">These are example products.</span>
                   <button type="button" onClick={clearExamples} className="font-semibold underline underline-offset-2">Clear them and start my shop</button>
                 </div>
@@ -1610,7 +1608,7 @@ export default function InventoryManagementSystem() {
               {tab === 'delivery' && renderDelivery()}
               {tab === 'delivery' && products.length > 0 && (
                 <>
-                  <h2 className="px-1 pt-2 text-lg font-semibold">Your products</h2>
+                  <h2 className="pt-2 text-lg font-semibold">Your products</h2>
                   {renderStock()}
                 </>
               )}
