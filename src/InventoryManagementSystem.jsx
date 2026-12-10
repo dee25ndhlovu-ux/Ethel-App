@@ -197,13 +197,13 @@ function useScannerAutofocus(ref, enabled) {
 const CSS = `
 @keyframes imsFlash { from { opacity: 1 } to { opacity: 0 } }
 .ims-flash { animation: imsFlash .7s ease-out forwards }
-@keyframes imsRow { 0%,100% { background-color: rgb(254 242 242) } 50% { background-color: rgb(254 202 202) } }
+@keyframes imsRow { 0%,100% { background-color: #fdf3f4 } 50% { background-color: #fbd3d6 } }
 .ims-row-alert { animation: imsRow 1.4s ease-in-out infinite }
 @keyframes imsLaser { 0%,100% { top: 12% } 50% { top: 84% } }
 .ims-laser { animation: imsLaser 2.2s ease-in-out infinite }
 @media (prefers-reduced-motion: reduce) {
   .ims-flash { animation-duration: .01s }
-  .ims-row-alert { animation: none; background-color: rgb(254 226 226) }
+  .ims-row-alert { animation: none; background-color: #fde7e9 }
   .ims-laser { animation: none; top: 50% }
 }
 `;
@@ -228,7 +228,7 @@ const ICONS = {
 
 function Icon({ name, className = 'h-5 w-5' }) {
   return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={ICONS[name]} />
     </svg>
   );
@@ -254,22 +254,22 @@ function Field({ label, hint, error, children, htmlFor }) {
 }
 
 const inputCls = (bad) =>
-  `w-full rounded-lg border bg-white px-3 py-2.5 text-base text-slate-900 outline-none transition focus:ring-2 sm:text-sm ${bad ? 'border-red-400 focus:ring-red-200' : 'border-slate-300 focus:border-blue-500 focus:ring-blue-100'}`;
+  `w11-input w-full px-3 py-2.5 text-base sm:text-sm ${bad ? 'is-bad' : ''}`;
 
 const btn = {
-  base: 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-40 select-none',
-  primary: 'bg-blue-600 text-white hover:bg-blue-700',
-  green: 'bg-emerald-600 text-white hover:bg-emerald-700',
-  plain: 'border border-slate-300 bg-white text-slate-800 hover:bg-slate-50',
-  quiet: 'text-slate-600 hover:bg-slate-100',
-  danger: 'border border-red-200 bg-white text-red-700 hover:bg-red-50',
+  base: 'inline-flex min-h-[44px] md:min-h-[36px] items-center justify-center gap-2 rounded-[5px] px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 select-none',
+  primary: 'w11-acc',
+  green: 'bg-emerald-600 text-white hover:bg-emerald-700 border border-black/10 border-b-black/30',
+  plain: 'w11-std',
+  quiet: 'text-slate-700 hover:bg-black/5',
+  danger: 'w11-std !text-red-700',
 };
 
 function Card({ title, aside, children, className = '' }) {
   return (
-    <section className={`rounded-2xl bg-white shadow-sm ring-1 ring-slate-200 ${className}`}>
+    <section className={`rounded-lg w11-card ${className}`}>
       {title && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/5 px-4 py-3">
           <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
           {aside}
         </div>
@@ -280,7 +280,7 @@ function Card({ title, aside, children, className = '' }) {
 }
 
 function StepTag({ n, tone = 'slate' }) {
-  const tones = { slate: 'bg-slate-900 text-white', blue: 'bg-blue-600 text-white' };
+  const tones = { slate: 'bg-slate-700 text-white', blue: 'bg-blue-600 text-white' };
   return <span className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${tones[tone]}`}>{n}</span>;
 }
 
@@ -965,9 +965,9 @@ export default function InventoryManagementSystem() {
         : 'Scan or type a barcode';
     const frame = linking
       ? 'border-amber-300 bg-amber-50'
-      : onDelivery ? 'border-blue-200 bg-blue-50' : 'bg-white shadow-sm ring-1 ring-slate-200 border-transparent';
+      : onDelivery ? 'border-blue-200 bg-blue-50' : 'w11-card border-transparent';
     return (
-      <section className={`rounded-2xl border p-4 ${frame}`}>
+      <section className={`rounded-lg border p-4 ${frame}`}>
         <form onSubmit={(e) => { e.preventDefault(); handleScan(scanValue, 'Scanner'); setScanValue(''); }}>
           <label htmlFor="ims-scan" className={`mb-2 flex items-center gap-2 font-semibold ${onDelivery ? 'text-base text-blue-900 sm:text-lg' : 'text-sm text-slate-800'}`}>
             {!onDelivery && <Icon name="scan" className="h-4 w-4" />}
@@ -986,18 +986,18 @@ export default function InventoryManagementSystem() {
               spellCheck={false}
               enterKeyHint="go"
               placeholder={linking ? 'Waiting for the packet barcode…' : 'Scan or type a code'}
-              className={`min-w-0 flex-1 rounded-lg border bg-white px-3 font-mono text-base outline-none focus:ring-2 ${onDelivery ? 'h-14 border-blue-300 focus:ring-blue-200 sm:text-lg' : 'h-12 border-slate-300 focus:border-blue-500 focus:ring-blue-100'}`}
+              className={`w11-input min-w-0 flex-1 px-3 font-mono text-base placeholder:font-sans ${onDelivery ? 'h-14 sm:text-lg' : 'h-12'}`}
             />
             <button type="button" aria-pressed={keyboardOn} title="Show the on-screen keyboard"
               onClick={() => { setKeyboardOn((k) => !k); focusScanner(); }}
-              className={`${btn.base} ${keyboardOn ? 'bg-slate-900 text-white' : btn.plain} hidden px-3 sm:inline-flex`}>
+              className={`${btn.base} ${keyboardOn ? btn.primary : btn.plain} hidden px-3 sm:inline-flex`}>
               <Icon name="keyboard" /><span className="sr-only">Keyboard</span>
             </button>
             <button type="button" aria-pressed={cameraOn} aria-label="Camera" onClick={() => setCameraOn((c) => !c)}
-              className={`${btn.base} ${cameraOn ? 'bg-slate-900 text-white' : btn.plain} px-3`}>
+              className={`${btn.base} ${cameraOn ? btn.primary : btn.plain} px-3`}>
               <Icon name="camera" /><span className="hidden sm:inline">Camera</span>
             </button>
-            <button type="submit" className={`${btn.base} ${onDelivery ? btn.primary : 'bg-slate-900 text-white hover:bg-slate-800'} hidden sm:inline-flex`}>Enter</button>
+            <button type="submit" className={`${btn.base} ${btn.primary} hidden sm:inline-flex`}>Enter</button>
           </div>
         </form>
         <div className="mt-2 flex min-h-[28px] flex-wrap items-center gap-x-3 gap-y-1 text-sm" aria-live="polite">
@@ -1030,7 +1030,7 @@ export default function InventoryManagementSystem() {
   };
 
   const renderEmptyShop = () => (
-    <section className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-slate-200">
+    <section className="rounded-lg bg-white p-6 text-center shadow-sm ring-1 ring-slate-200">
       <p className="text-lg font-semibold">Your shop is empty</p>
       <p className="mx-auto mt-1 max-w-md text-slate-600">Start by adding the stock you have. Or try it first with example products. You can clear them later.</p>
       <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
@@ -1053,12 +1053,12 @@ export default function InventoryManagementSystem() {
     return (
       <>
         <div className="px-1 pt-2">
-          <h1 className="text-3xl font-semibold tracking-tight">Hie {name || 'there'}</h1>
+          <h1 className="text-[28px] font-semibold leading-tight md:text-[40px]">Hie {name || 'there'}</h1>
           <p className="mt-1 text-slate-500">{dateText}</p>
         </div>
 
         {products.length === 0 ? renderEmptyShop() : ok ? (
-          <section className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+          <section className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-slate-200">
             <div className="flex items-center gap-3">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Icon name="check" className="h-6 w-6" /></span>
               <p className="text-xl font-semibold">Everything looks good.</p>
@@ -1066,7 +1066,7 @@ export default function InventoryManagementSystem() {
             <p className="mt-3 text-slate-600">{sold} {stockLine}</p>
           </section>
         ) : (
-          <section className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-amber-300">
+          <section className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-amber-300">
             <div className="flex items-center gap-3">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700"><Icon name="alert" className="h-6 w-6" /></span>
               <p className="text-xl font-semibold">{attention.length === 1 ? '1 thing needs your attention' : `${attention.length} things need your attention`}</p>
@@ -1090,10 +1090,10 @@ export default function InventoryManagementSystem() {
 
         {products.length > 0 && (
           <div className="grid grid-cols-2 gap-3">
-            <button type="button" onClick={() => setTab('till')} className="flex min-h-[96px] flex-col items-start justify-between rounded-2xl bg-blue-600 p-4 text-left text-white shadow-sm active:scale-[.98]">
+            <button type="button" onClick={() => setTab('till')} className="flex min-h-[96px] flex-col items-start justify-between rounded-lg bg-blue-600 p-4 text-left text-white shadow-sm active:scale-[.98]">
               <Icon name="till" className="h-6 w-6" /><span className="text-lg font-semibold">Sell</span>
             </button>
-            <button type="button" onClick={() => setTab('delivery')} className="flex min-h-[96px] flex-col items-start justify-between rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-200 active:scale-[.98]">
+            <button type="button" onClick={() => setTab('delivery')} className="flex min-h-[96px] flex-col items-start justify-between rounded-lg bg-white p-4 text-left shadow-sm ring-1 ring-slate-200 active:scale-[.98]">
               <Icon name="boxes" className="h-6 w-6 text-blue-700" /><span className="text-lg font-semibold">Enter products</span>
             </button>
           </div>
@@ -1104,7 +1104,7 @@ export default function InventoryManagementSystem() {
 
   const renderIntro = () => (
     <div className="px-1">
-      <h1 className="text-2xl font-semibold tracking-tight">{INTRO[tab][0]}</h1>
+      <h1 className="text-[28px] font-semibold leading-tight">{INTRO[tab][0]}</h1>
       <p className="mt-1 text-slate-600">{INTRO[tab][1]}</p>
       {tab === 'money' && undoStack.length > 0 && (
         <button type="button" onClick={undo} className="mt-2 inline-flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900">
@@ -1125,15 +1125,15 @@ export default function InventoryManagementSystem() {
       <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4">
         <div role="dialog" aria-modal="true" aria-labelledby="guide-title"
           className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
-          <h2 id="guide-title" className="text-2xl font-semibold tracking-tight">Welcome to Octavious</h2>
+          <h2 id="guide-title" className="text-[28px] font-semibold leading-tight">Welcome to Octavious</h2>
           <p className="mt-2 text-slate-600">It keeps count of everything in your shop, so you always know what you have, what sold, and what to reorder.</p>
           <label htmlFor="guide-name" className="mt-5 block text-sm font-medium text-slate-700">What should we call you?</label>
           <input id="guide-name" value={userName} onChange={(e) => setUserName(e.target.value)} placeholder="Your first name" autoComplete="given-name"
-            className="mt-1 h-12 w-full rounded-xl border border-slate-300 px-4 text-base outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+            className="mt-1 h-12 w-full rounded-lg border border-slate-300 px-4 text-base outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
           <ol className="mt-5 space-y-4">
             {steps.map(([icon, title, text], i) => (
               <li key={title} className="flex gap-4">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><Icon name={icon} className="h-6 w-6" /></span>
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700"><Icon name={icon} className="h-6 w-6" /></span>
                 <div>
                   <p className="font-semibold">{i + 1}. {title}</p>
                   <p className="text-sm text-slate-600">{text}</p>
@@ -1141,7 +1141,7 @@ export default function InventoryManagementSystem() {
               </li>
             ))}
           </ol>
-          <p className="mt-5 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">A USB or Bluetooth barcode scanner works straight away. No scanner? Type the number printed under the barcode.</p>
+          <p className="mt-5 rounded-lg bg-slate-50 px-4 py-3 text-sm text-slate-600">A USB or Bluetooth barcode scanner works straight away. No scanner? Type the number printed under the barcode.</p>
           <div className="mt-6 grid gap-2">
             {fresh ? (
               <>
@@ -1170,7 +1170,7 @@ export default function InventoryManagementSystem() {
               const empty = p.shelf_stock < 1;
               return (
                 <button key={p.id} type="button" onClick={() => sellOne(p, 'Till button')}
-                  className={`flex min-h-[112px] flex-col justify-between rounded-2xl p-4 text-left transition active:scale-[.98] ${empty ? 'bg-slate-200/60 text-slate-400' : 'bg-white shadow-sm ring-1 ring-slate-200 hover:ring-slate-300'}`}>
+                  className={`flex min-h-[112px] flex-col justify-between rounded-lg p-4 text-left transition active:scale-[.98] ${empty ? 'bg-slate-200/60 text-slate-400' : 'w11-card hover:ring-slate-300'}`}>
                   <span className={`text-base font-semibold leading-snug ${empty ? 'text-slate-500' : 'text-slate-900'}`}>{p.name}</span>
                   <span className="flex items-end justify-between gap-2">
                     <span className="text-lg font-semibold tabular-nums">{fmt(p.unit_selling_price)}</span>
@@ -1185,7 +1185,7 @@ export default function InventoryManagementSystem() {
       {activity.length > 0 && (
         <section className="pt-2">
           <h2 className="mb-2 px-1 text-sm font-medium text-slate-500">Just now</h2>
-          <ol className="divide-y divide-slate-100 rounded-2xl bg-white px-4 shadow-sm ring-1 ring-slate-200">
+          <ol className="divide-y divide-slate-100 rounded-lg bg-white px-4 shadow-sm ring-1 ring-slate-200">
             {activity.slice(0, 5).map((a) => (
               <li key={a.id} className="flex items-start gap-3 py-3 text-sm">
                 <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${eventDot[a.kind] || 'bg-slate-400'}`} />
@@ -1229,8 +1229,8 @@ export default function InventoryManagementSystem() {
         )}
 
         {d ? (
-          <section className="rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
-            <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
+          <section className="rounded-lg w11-card">
+            <div className="flex items-center gap-3 border-b border-black/5 px-4 py-3">
               <StepTag n="2" />
               <h2 className="text-sm font-semibold">Step 2: Set up this product</h2>
               <button type="button" onClick={() => setDraft(null)} className="ml-auto text-sm text-slate-500 hover:text-slate-900">Cancel</button>
@@ -1324,8 +1324,8 @@ export default function InventoryManagementSystem() {
           </p>
         )}
 
-        <section className="rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
-          <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3">
+        <section className="rounded-lg w11-card">
+          <div className="flex items-center gap-3 border-b border-black/5 px-4 py-3">
             <StepTag n="3" />
             <div>
               <h2 className="text-sm font-semibold">Step 3: Put stock on the shelf</h2>
@@ -1368,16 +1368,16 @@ export default function InventoryManagementSystem() {
           <>
             <div className="flex items-center gap-2">
               <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a product"
-                className="h-11 min-w-0 flex-1 rounded-xl border-0 bg-white px-4 text-base shadow-sm outline-none ring-1 ring-slate-200 focus:ring-2 focus:ring-blue-400 sm:text-sm" />
+                className="w11-input h-11 min-w-0 flex-1 px-4 text-base sm:text-sm md:h-9" />
               {lowItems.length > 0 && (
                 <button type="button" aria-pressed={lowOnly} onClick={() => setLowOnly((v) => !v)}
-                  className={`${btn.base} rounded-xl ${lowOnly ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 shadow-sm ring-1 ring-slate-200'}`}>
+                  className={`${btn.base} rounded-lg ${lowOnly ? btn.primary : btn.plain}`}>
                   Running low
                 </button>
               )}
-              <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.primary} rounded-xl`}>Add</button>
+              <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.primary} rounded-lg`}>Add</button>
             </div>
-            <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+            <ul className="divide-y divide-slate-100 overflow-hidden rounded-lg w11-card">
               {shown.map((p) => {
                 const st = statusOf(p);
                 return (
@@ -1443,7 +1443,7 @@ export default function InventoryManagementSystem() {
             </div>
           </dl>
           {(p.box_barcode || p.item_barcode) && (
-            <p className="mt-1 font-mono text-xs text-slate-400">{[p.box_barcode && `box ${p.box_barcode}`, p.item_barcode && `packet ${p.item_barcode}`].filter(Boolean).join(' · ')}</p>
+            <p className="mt-1 font-mono text-xs text-slate-500">{[p.box_barcode && `box ${p.box_barcode}`, p.item_barcode && `packet ${p.item_barcode}`].filter(Boolean).join(' · ')}</p>
           )}
           <div className="mt-5 grid gap-2">
             <button type="button" disabled={p.storeroom_stock < 1} onClick={() => { setDetailId(null); openBox(p); }} className={`${btn.base} ${btn.primary}`}>
@@ -1466,9 +1466,9 @@ export default function InventoryManagementSystem() {
     const lossy = finance.net < 0;
     return (
       <>
-        <section className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+        <section className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-slate-200">
           <p className="text-sm text-slate-500">{lossy ? 'Loss so far' : 'Profit so far'}</p>
-          <p className={`mt-1 text-4xl font-semibold tracking-tight tabular-nums ${lossy ? 'text-red-600' : 'text-slate-900'}`}>{fmt(Math.abs(finance.net))}</p>
+          <p className={`mt-1 text-[40px] font-semibold leading-tight tabular-nums ${lossy ? 'text-red-600' : 'text-slate-900'}`}>{fmt(Math.abs(finance.net))}</p>
           <p className="mt-3 max-w-prose text-sm leading-relaxed text-slate-600">
             {finance.revenue > 0 || finance.loss > 0 ? (
               <>You took in {fmt(finance.revenue)}. The goods you sold cost {fmt(finance.cogs)}{finance.loss > 0 ? <>, and {fmt(finance.loss)} was written off as broken or spoiled</> : null}.</>
@@ -1476,7 +1476,7 @@ export default function InventoryManagementSystem() {
           </p>
         </section>
 
-        <details className="group rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
+        <details className="group rounded-lg w11-card">
           <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
             Full breakdown
             <svg viewBox="0 0 24 24" className="h-4 w-4 text-slate-400 transition group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
@@ -1518,7 +1518,7 @@ export default function InventoryManagementSystem() {
                 <ul className="max-h-80 divide-y divide-slate-100 overflow-y-auto text-sm">
                   {transactions.slice(0, 100).map((t) => (
                     <li key={t.id} className="flex items-baseline gap-3 py-2">
-                      <span className="w-12 shrink-0 text-xs tabular-nums text-slate-400">{clock(t.t)}</span>
+                      <span className="w-12 shrink-0 text-xs tabular-nums text-slate-500">{clock(t.t)}</span>
                       <span className="min-w-0 flex-1 truncate">{{ SALE: 'Sold', DELIVERY: 'Received', LOSS: 'Wrote off', MOVE: 'Shelved' }[t.type]} {t.qty} {t.name}</span>
                       <span className="shrink-0 tabular-nums text-slate-500">{t.type === 'SALE' ? `+${fmt(t.revenue)}` : t.type === 'LOSS' ? `−${fmt(t.cost)}` : ''}</span>
                     </li>
@@ -1546,7 +1546,7 @@ export default function InventoryManagementSystem() {
      LAYOUT
      ===================================================================== */
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 antialiased [-webkit-tap-highlight-color:transparent]">
+    <div className="relative isolate min-h-screen text-slate-900 antialiased [-webkit-tap-highlight-color:transparent]">
       <style>{CSS}</style>
 
       {flash && (
@@ -1554,66 +1554,87 @@ export default function InventoryManagementSystem() {
           className={`ims-flash pointer-events-none fixed inset-0 z-50 border-8 ${flash.tone === 'blue' ? 'border-blue-500' : flash.tone === 'green' ? 'border-emerald-500' : 'border-red-500'}`} />
       )}
 
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-4xl items-center gap-3 px-4 py-2.5">
-          <svg viewBox="0 0 24 24" className="h-6 w-6 shrink-0" aria-hidden="true">
-            <rect x="2" y="2" width="9.5" height="9.5" rx="1.5" fill="#2563eb" />
-            <rect x="12.5" y="2" width="9.5" height="9.5" rx="1.5" fill="#3b82f6" />
-            <rect x="2" y="12.5" width="9.5" height="9.5" rx="1.5" fill="#60a5fa" />
-            <rect x="12.5" y="12.5" width="9.5" height="9.5" rx="1.5" fill="#93c5fd" />
+      <svg className="w11-bloom" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="w11pg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#9fd0ff" /><stop offset=".55" stopColor="#2f7bff" /><stop offset="1" stopColor="#0a4bd6" />
+          </linearGradient>
+          <filter id="w11sf"><feGaussianBlur stdDeviation="6" /></filter>
+          <path id="w11pt" d="M0 0C120-60 300-40 420 40 300 90 110 80 0 0Z" fill="url(#w11pg)" opacity=".7" filter="url(#w11sf)" />
+        </defs>
+        <g transform="translate(800 620)">
+          {[[-160, 1.6], [-125, 1.9], [-90, 2.1], [-55, 1.9], [-20, 1.6], [-140, 1.2], [-40, 1.2], [-90, 1.3]].map(([a, k], i) => (
+            <use key={i} href="#w11pt" transform={`rotate(${a}) scale(${k})`} />
+          ))}
+        </g>
+      </svg>
+
+      <div className="w11-win">
+        <header className="w11-tbar">
+          <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0" aria-hidden="true">
+            <rect x="1" y="1" width="6.5" height="6.5" rx="1" fill="#0078d4" />
+            <rect x="8.5" y="1" width="6.5" height="6.5" rx="1" fill="#2a9cff" />
+            <rect x="1" y="8.5" width="6.5" height="6.5" rx="1" fill="#2a9cff" />
+            <rect x="8.5" y="8.5" width="6.5" height="6.5" rx="1" fill="#0050a8" />
           </svg>
-          <div className="min-w-0">
-            <p className="text-base font-bold leading-tight">Octavious</p>
-          </div>
-          <button type="button" onClick={() => setShowGuide(true)} className="order-last ml-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 md:ml-1" aria-label="How it works">
-            <Icon name="help" className="h-5 w-5" /><span className="hidden sm:inline">How it works</span>
+          <p className="text-base font-bold leading-tight">Octavious</p>
+          <button type="button" onClick={() => setShowGuide(true)} className="ml-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-[5px] px-3 text-sm text-slate-700 hover:bg-black/5" aria-label="How it works">
+            <Icon name="help" className="h-[18px] w-[18px]" /><span className="hidden sm:inline">How it works</span>
           </button>
-          <nav className="ml-auto hidden gap-1 md:flex" aria-label="Sections">
-            {TABS.map((t) => (
-              <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined}
-                className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3 text-sm font-semibold transition ${tab === t.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
-                <Icon name={t.icon} className="h-4 w-4" />{t.label}
-              </button>
-            ))}
-          </nav>
-        </div>
-      </header>
+        </header>
 
-      <main className="mx-auto max-w-4xl px-4 pb-28 pt-5 md:pb-12">
-        <div className="space-y-5">
-          {isDemo && products.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-900 ring-1 ring-blue-100">
-              <span className="flex-1">These are example products.</span>
-              <button type="button" onClick={clearExamples} className="font-semibold underline underline-offset-2">Clear them and start my shop</button>
+        <nav className="w11-side" aria-label="Sections">
+          {TABS.map((t) => (
+            <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined} className="w11-navitem">
+              <Icon name={t.icon} className="h-[18px] w-[18px] shrink-0" />
+              <span className="flex-1">{t.label}</span>
+              {t.id === 'home' && attention.length > 0 && <span className="h-2 w-2 rounded-full bg-red-600" title="Needs attention" />}
+            </button>
+          ))}
+        </nav>
+
+        <main className="w11-sheet">
+          <div className="mx-auto max-w-3xl">
+            <div className="space-y-5">
+              {isDemo && products.length > 0 && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-blue-200 bg-blue-50/90 px-4 py-3 text-sm text-blue-900">
+                  <span className="flex-1">These are example products.</span>
+                  <button type="button" onClick={clearExamples} className="font-semibold underline underline-offset-2">Clear them and start my shop</button>
+                </div>
+              )}
+              {tab !== 'home' && renderIntro()}
+              {(tab === 'till' || tab === 'delivery' || pendingLinkId) && products.length + (tab === 'delivery' ? 1 : 0) > 0 && renderScanner()}
+              {cameraOn && <CameraScanner products={products} onCode={(c) => handleScan(c, 'Camera')} onClose={() => setCameraOn(false)} />}
+              {tab === 'home' && renderHome()}
+              {tab === 'till' && renderTill()}
+              {tab === 'delivery' && renderDelivery()}
+              {tab === 'delivery' && products.length > 0 && (
+                <>
+                  <h2 className="px-1 pt-2 text-lg font-semibold">Your products</h2>
+                  {renderStock()}
+                </>
+              )}
+              {tab === 'money' && renderMoney()}
             </div>
-          )}
-          {tab !== 'home' && renderIntro()}
-          {(tab === 'till' || tab === 'delivery' || pendingLinkId) && products.length + (tab === 'delivery' ? 1 : 0) > 0 && renderScanner()}
-          {cameraOn && <CameraScanner products={products} onCode={(c) => handleScan(c, 'Camera')} onClose={() => setCameraOn(false)} />}
-          {tab === 'home' && renderHome()}
-          {tab === 'till' && renderTill()}
-          {tab === 'delivery' && renderDelivery()}
-          {tab === 'delivery' && products.length > 0 && (
-            <>
-              <h2 className="px-1 pt-2 text-lg font-semibold">Your products</h2>
-              {renderStock()}
-            </>
-          )}
-          {tab === 'money' && renderMoney()}
-        </div>
-      </main>
+          </div>
+        </main>
+      </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Sections">
-        {TABS.map((t) => (
-          <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined}
-            className={`relative flex min-h-[60px] flex-col items-center justify-center gap-1 text-xs font-semibold ${tab === t.id ? 'text-blue-700' : 'text-slate-500'}`}>
-            <Icon name={t.icon} />
-            {t.label}
-            {t.id === 'home' && attention.length > 0 && (
-              <span className="absolute right-[calc(50%-22px)] top-2 h-2 w-2 rounded-full bg-red-600" />
-            )}
-          </button>
-        ))}
+      <nav className="w11-bottomnav fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Sections">
+        {TABS.map((t) => {
+          const on = tab === t.id;
+          return (
+            <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={on ? 'page' : undefined}
+              className={`relative flex min-h-[60px] flex-col items-center justify-center gap-0.5 text-xs ${on ? 'font-semibold text-blue-700' : 'text-slate-600'}`}>
+              <span className={`flex h-8 w-14 items-center justify-center rounded-[5px] ${on ? 'bg-black/5' : ''}`}><Icon name={t.icon} /></span>
+              {t.label}
+              {on && <span className="absolute bottom-1 h-[3px] w-4 rounded-full bg-blue-600" />}
+              {t.id === 'home' && attention.length > 0 && (
+                <span className="absolute right-[calc(50%-24px)] top-2 h-2 w-2 rounded-full bg-red-600" />
+              )}
+            </button>
+          );
+        })}
       </nav>
 
       {detailId && renderDetail()}
@@ -1622,8 +1643,8 @@ export default function InventoryManagementSystem() {
       {writeOff && woProduct && (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>
           <form role="dialog" aria-modal="true" aria-labelledby="wo-title" onSubmit={confirmWriteOff}
-            className="w-full max-w-md rounded-t-2xl bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl sm:pb-5">
-            <h2 id="wo-title" className="text-lg font-bold">Write off {woProduct.name}</h2>
+            className="w-full max-w-md rounded-t-lg bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-lg sm:pb-5">
+            <h2 id="wo-title" className="text-xl font-semibold">Write off {woProduct.name}</h2>
             <p className="mt-1 text-sm text-slate-600">For broken, expired or spoiled stock. It leaves the count and its cost goes into the money records as a loss.</p>
             <div className="mt-4 grid gap-4">
               <fieldset>

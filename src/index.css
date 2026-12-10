@@ -2,4 +2,95 @@
 @tailwind components;
 @tailwind utilities;
 
-html { color-scheme: light; background: #f1f5f9; }
+/* Windows 11 look: Mica window over the Bloom wallpaper, Fluent controls. */
+:root {
+  color-scheme: light;
+  --acc: #0067c0;
+  --stroke: rgba(0, 0, 0, 0.0578);
+  --stroke-strong: rgba(0, 0, 0, 0.1622);
+}
+html {
+  background: radial-gradient(60% 70% at 50% 62%, rgba(159, 208, 255, 0.7), transparent 70%),
+    linear-gradient(160deg, #e6f0fc, #cfe0f7 55%, #e6f0fc);
+  background-attachment: fixed;
+  min-height: 100%;
+}
+body { font-size: 15px; line-height: 1.5; -webkit-tap-highlight-color: transparent; }
+::selection { background: #0067c0; color: #fff; }
+input, textarea { caret-color: #0067c0; }
+:focus-visible { outline: 2px solid #1a1a1a; outline-offset: 2px; border-radius: 4px; }
+* { scrollbar-width: thin; scrollbar-color: rgba(0, 0, 0, 0.35) transparent; }
+.tabular-nums { font-variant-numeric: tabular-nums; }
+
+@layer components {
+  .w11-bloom { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; }
+  .w11-win {
+    min-height: 100vh; display: flex; flex-direction: column;
+    background: rgba(243, 246, 251, 0.55);
+  }
+  .w11-tbar {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px;
+    height: 48px; padding: 0 8px 0 16px;
+    background: rgba(243, 246, 251, 0.82); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6);
+    border-bottom: 1px solid var(--stroke);
+  }
+  .w11-side { display: none; }
+  .w11-sheet {
+    flex: 1; padding: 20px 16px 112px;
+  }
+  @media (min-width: 768px) {
+    .w11-win {
+      max-width: 1180px; margin: 28px auto; min-height: calc(100vh - 56px);
+      display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr;
+      background: rgba(243, 246, 251, 0.78); backdrop-filter: blur(48px) saturate(1.6); -webkit-backdrop-filter: blur(48px) saturate(1.6);
+      border: 1px solid rgba(0, 0, 0, 0.08); border-radius: 10px; overflow: hidden;
+      box-shadow: 0 8px 32px rgba(0, 30, 80, 0.14), 0 2px 8px rgba(0, 30, 80, 0.06);
+    }
+    .w11-tbar { grid-column: 1 / -1; position: static; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 0; height: 44px; }
+    .w11-side { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px 16px; }
+    .w11-sheet {
+      margin: 0 8px 8px 0; padding: 28px clamp(20px, 3vw, 36px) 40px;
+      background: rgba(255, 255, 255, 0.66); border: 1px solid rgba(0, 0, 0, 0.07); border-radius: 8px;
+    }
+  }
+  .w11-navitem {
+    position: relative; display: flex; align-items: center; gap: 14px; min-height: 40px; padding: 0 12px;
+    border-radius: 5px; font-size: 14px; color: #1a1a1a; text-align: left; transition: background-color .1s;
+  }
+  .w11-navitem:hover { background: rgba(0, 0, 0, 0.04); }
+  .w11-navitem[aria-current='page'] { background: rgba(0, 0, 0, 0.055); font-weight: 600; }
+  .w11-navitem[aria-current='page']::before {
+    content: ''; position: absolute; left: 0; top: 50%; height: 16px; margin-top: -8px; width: 3px; border-radius: 2px; background: var(--acc);
+  }
+  .w11-card {
+    background: rgba(255, 255, 255, 0.86);
+    border: 1px solid var(--stroke);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  }
+  .w11-std {
+    background: rgba(255, 255, 255, 0.82); color: #1a1a1a;
+    border: 1px solid var(--stroke); border-bottom-color: var(--stroke-strong);
+  }
+  .w11-std:hover { background: rgba(249, 249, 249, 0.9); }
+  .w11-std:active { background: rgba(249, 249, 249, 0.6); color: #5c5c5c; border-bottom-color: var(--stroke); }
+  .w11-acc {
+    background: var(--acc); color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.08); border-bottom-color: rgba(0, 0, 0, 0.4);
+  }
+  .w11-acc:hover { background: #1975c5; }
+  .w11-acc:active { background: #3183ca; color: rgba(255, 255, 255, 0.8); border-bottom-color: rgba(255, 255, 255, 0.08); }
+  .w11-input {
+    background: rgba(255, 255, 255, 0.9); color: #1a1a1a;
+    border: 1px solid var(--stroke); border-bottom-color: rgba(0, 0, 0, 0.45);
+    border-radius: 5px; outline: none; transition: border-color .1s;
+  }
+  .w11-input:hover { background: #f9f9f9; }
+  .w11-input:focus { background: #fff; border-bottom: 2px solid var(--acc); }
+  .w11-input:focus-visible { outline: none; }
+  .w11-input.is-bad { border-bottom: 2px solid #c42b1c; }
+  .w11-input::placeholder { color: #666; }
+  .w11-bottomnav {
+    background: rgba(243, 246, 251, 0.86); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6);
+    border-top: 1px solid var(--stroke);
+  }
+}
