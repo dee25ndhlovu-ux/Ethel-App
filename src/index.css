@@ -39,19 +39,18 @@ input, textarea { caret-color: #0067c0; }
     flex: 1; padding: 20px 16px 112px;
   }
   @media (min-width: 768px) {
+    /* One screen: the app fills the browser; menu and content share one surface. */
     .w11-win {
-      max-width: 1180px; margin: 28px auto; min-height: calc(100vh - 56px);
+      min-height: 100vh;
       display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr;
-      background: rgba(243, 246, 251, 0.78); backdrop-filter: blur(48px) saturate(1.6); -webkit-backdrop-filter: blur(48px) saturate(1.6);
-      border: 1px solid rgba(0, 0, 0, 0.08); border-radius: 10px; overflow: hidden;
-      box-shadow: 0 8px 32px rgba(0, 30, 80, 0.14), 0 2px 8px rgba(0, 30, 80, 0.06);
+      background: rgba(243, 246, 251, 0.6);
     }
-    .w11-tbar { grid-column: 1 / -1; position: static; background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 0; height: 44px; }
-    .w11-side { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px 16px; }
-    .w11-sheet {
-      margin: 0 8px 8px 0; padding: 28px clamp(20px, 3vw, 36px) 40px;
-      background: rgba(255, 255, 255, 0.66); border: 1px solid rgba(0, 0, 0, 0.07); border-radius: 8px;
+    .w11-tbar { grid-column: 1 / -1; }
+    .w11-side {
+      display: flex; flex-direction: column; gap: 2px; padding: 8px 6px 16px;
+      position: sticky; top: 48px; align-self: start;
     }
+    .w11-sheet { padding: 28px clamp(20px, 3vw, 36px) 40px; }
   }
   .w11-navitem {
     position: relative; display: flex; align-items: center; gap: 14px; min-height: 40px; padding: 0 12px;
