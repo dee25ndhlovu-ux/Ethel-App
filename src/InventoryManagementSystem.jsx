@@ -682,15 +682,21 @@ export default function InventoryManagementSystem() {
 
   // A short note rises from the bottom after a sale or a delivery on Home, where there is no status line.
   const lastAct = useRef(activity[0]?.id);
+  const toastTimer = useRef(0);
   useEffect(() => {
     const a = activity[0];
-    if (!a || a.id === lastAct.current) return undefined;
+    if (!a || a.id === lastAct.current) return;
     lastAct.current = a.id;
-    if (tab !== 'home' || !['sale', 'delivery', 'move', 'error'].includes(a.kind)) return undefined;
+    if (tab !== 'home' || !['sale', 'delivery', 'move', 'error'].includes(a.kind)) return;
     setToast({ msg: a.msg, kind: a.kind, show: true });
-    const t = setTimeout(() => setToast((x) => (x ? { ...x, show: false } : x)), 2600);
-    return () => clearTimeout(t);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast((x) => (x ? { ...x, show: false } : x)), 2600);
   }, [activity, tab]);
+  // Leaving Home sends the note away at once; the next screen has its own status line.
+  useEffect(() => {
+    if (tab !== 'home') { clearTimeout(toastTimer.current); setToast((x) => (x?.show ? { ...x, show: false } : x)); }
+  }, [tab]);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
   const detailDrag = useSheetDrag(() => setDetailId(null));
   const woDrag = useSheetDrag(() => setWriteOff(null));
