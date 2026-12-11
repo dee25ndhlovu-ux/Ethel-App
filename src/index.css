@@ -229,3 +229,11 @@ button:not(:disabled):active { transform: scale(0.97); }
 @media (min-width: 768px) {
   .hero-3d { right: -18%; top: 30%; width: min(44vw, 540px); }
 }
+
+/* Home as full screens: one swipe or one wheel turn moves to the next section. */
+/* (The paging itself is done in the app, so a fading section can never throw off where it lands.) */
+.home-panel {
+  min-height: calc(100svh - 48px - 60px - env(safe-area-inset-bottom, 0px));
+  display: flex; flex-direction: column; justify-content: center; padding: 28px 0;
+}
+@media (min-width: 768px) { .home-panel { min-height: calc(100vh - 48px); padding: 40px 0; } }

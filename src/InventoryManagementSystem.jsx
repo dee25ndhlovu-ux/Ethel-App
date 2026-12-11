@@ -141,6 +141,73 @@ function sampleShop() {
   );
 }
 
+/* A believable last week for the example products, ending exactly at their current stock:
+   boxes arrive in the morning, a box is opened onto the shelf when the shelf runs out, sales
+   spread through each working day (07:30 to 18:30), and bread and scones come fresh each morning.
+   Nothing is sold today, so today's own sales stand out. */
+const SAMPLE_SOLD = { 'Maize meal 10kg': 6, 'Maputi 50g': 66, 'Cooking oil 2L': 10, 'Matches 10-pack': 30, 'Orange juice 2L (local)': 7, 'Bread loaf': 42, 'Scones': 56 };
+function sampleHistory(products) {
+  const tx = [];
+  const day0 = new Date(); day0.setHours(0, 0, 0, 0);
+  const at = (daysAgo, minutes) => day0.getTime() - daysAgo * 86400000 + minutes * 60000;
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const mk = (type, p, qty, t, extra = {}) => ({ id: newId('tx'), t, type, product_id: p.id, name: p.name, qty, revenue: 0, cost: 0, note: '', ...extra });
+  const DAYS = 6;
+  products.forEach((p) => {
+    const per = p.units_per_box || 1;
+    const sold = SAMPLE_SOLD[p.name] || 0;
+    const fresh = per === 1 && p.storeroom_stock === 0; // bread, scones: delivered daily
+    // sales per day, a little uneven, busier towards the weekend
+    const w = Array.from({ length: DAYS }, (_, i) => 0.7 + rnd() * 0.6 + (i % 7 === 4 ? 0.4 : 0));
+    const sumW = w.reduce((a, b) => a + b, 0);
+    const perDay = w.map((x) => Math.floor((sold * x) / sumW));
+    let left = sold - perDay.reduce((a, b) => a + b, 0);
+    for (let i = 0; left > 0; i = (i + 1) % DAYS) { perDay[i] += 1; left -= 1; }
+    const deliver = (units, t) => {
+      const boxes = per > 1 ? units / per : units;
+      tx.push(mk('DELIVERY', p, units, t, { cost: boxes * (p.bulk_buying_price || 0), note: per > 1 ? plural(boxes, 'box', 'boxes') : plural(units, 'unit') }));
+    };
+    let store = 0; let shelf = 0;
+    const moveUnits = (t) => {
+      const q = per > 1 ? Math.min(per, store) : store;
+      if (q < 1) return;
+      store -= q; shelf += q;
+      tx.push(mk('MOVE', p, q, t, { note: 'storeroom → shelf' }));
+    };
+    const neededOnShelf = p.shelf_stock + sold;
+    let firstAt;
+    if (!fresh) {
+      firstAt = at(DAYS, 6 * 60 + 45 + Math.floor(rnd() * 20));
+      deliver(neededOnShelf, firstAt); store += neededOnShelf;
+    }
+    for (let d = DAYS; d >= 1; d -= 1) {
+      const n = perDay[DAYS - d];
+      if (fresh) {
+        const t = at(d, 6 * 60 + 40 + Math.floor(rnd() * 15));
+        if (firstAt === undefined) firstAt = t;
+        if (n > 0) { deliver(n, t); store += n; moveUnits(t + 6 * 60000); }
+      }
+      if (!fresh && d === 2 && p.storeroom_stock > 0) { deliver(p.storeroom_stock, at(d, 7 * 60 + 5)); store += p.storeroom_stock; }
+      const times = Array.from({ length: n }, () => at(d, 7 * 60 + 30 + Math.floor(rnd() * 660))).sort((a, b) => a - b);
+      times.forEach((t) => {
+        if (shelf < 1) moveUnits(t - (2 + Math.floor(rnd() * 6)) * 60000);
+        shelf -= 1;
+        tx.push(mk('SALE', p, 1, t, { revenue: p.unit_selling_price, cost: unitCost(p) }));
+      });
+    }
+    if (fresh && p.shelf_stock > 0) {
+      const t = Math.min(at(0, 6 * 60 + 45), Date.now() - 10 * 60000);
+      deliver(p.shelf_stock, t); store += p.shelf_stock; moveUnits(t + 5 * 60000);
+    }
+    // open boxes on the last evening until the shelf matches today's count
+    let guard = 0;
+    while (shelf < p.shelf_stock && store > 0 && guard < 50) { moveUnits(at(1, 18 * 60 + 40 + guard * 3)); guard += 1; }
+    p.created_at = (firstAt || Date.now()) - 3 * 60000;
+  });
+  return tx.sort((a, b) => b.t - a.t);
+}
+
 /* ---------- sound: one shared AudioContext, short synthesized tones ---------- */
 
 let audioCtx = null;
@@ -679,12 +746,125 @@ export default function InventoryManagementSystem() {
         heroRef.current.style.transform = `translate3d(0, ${-y * 0.25}px, 0)`;
       }
       if (barRef.current) barRef.current.dataset.scrolled = y > 8 ? 'true' : 'false';
+      // Home's sections: each fades and settles in as it fills the screen, and fades out as it leaves.
+      if (tab === 'home' && !still) {
+        const panels = document.querySelectorAll('.home-page [data-panel]');
+        const top = 48; const bottom = vh - (window.innerWidth < 768 ? 60 : 0); const view = bottom - top;
+        const rects = Array.from(panels, (el) => el.getBoundingClientRect()); // read everything, then write
+        rects.forEach((r, i) => {
+          const vis = Math.max(0, Math.min(r.bottom, bottom) - Math.max(r.top, top));
+          const frac = vis / Math.max(1, Math.min(r.height, view));
+          const k = Math.min(1, Math.max(0, (frac - 0.3) / 0.6)); const o = k * k * (3 - 2 * k);
+          panels[i].style.opacity = String(o);
+          panels[i].style.transform = `translate3d(0, ${(1 - o) * (r.top > top ? 36 : -36)}px, 0)`;
+        });
+      }
     };
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(paint); };
     paint();
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll);
     return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); cancelAnimationFrame(raf); };
+  }, [tab]);
+
+  // On Home one swipe moves a whole section (scroll snapping); other screens scroll freely.
+  useEffect(() => {
+    const el = document.documentElement;
+    el.classList.toggle('snap-home', tab === 'home');
+    return () => el.classList.remove('snap-home');
+  }, [tab]);
+
+  // One swipe or one wheel turn = one section. Browser snapping alone picks the nearest section,
+  // so a small swipe could spring back; this sends each gesture to the next or previous section.
+  // A section taller than the screen scrolls normally until its edge.
+  useEffect(() => {
+    if (tab !== 'home') return undefined;
+    const BAR = 48;
+    let busyUntil = 0; let lastWheel = 0; let touchY = null; let touchT = 0; let touchFrom = 0;
+    const stops = () => {
+      const hero = document.querySelector('.home-hero');
+      const els = [hero, ...document.querySelectorAll('.home-page [data-panel]')].filter(Boolean);
+      // layout position (offsetTop ignores the fade's small shift)
+      const docTop = (el) => { let y = 0; for (let n = el; n; n = n.offsetParent) y += n.offsetTop; return y; };
+      return els.map((el, i) => ({ el, h: el.offsetHeight, top: i === 0 ? 0 : Math.round(docTop(el) - BAR) }));
+    };
+    const currentIndex = (list, at = window.scrollY) => {
+      const y = at + 2; let idx = 0;
+      list.forEach((s2, i) => { if (s2.top <= y) idx = i; });
+      return idx;
+    };
+    const go = (dir, from = window.scrollY) => {
+      const list = stops(); const i = currentIndex(list, from); const cur = list[i];
+      const vh = window.innerHeight - BAR - (window.innerWidth < 768 ? 60 : 0);
+      const curH = cur.h;
+      const y = from;
+      const behavior = reducedMotion() ? 'auto' : 'smooth';
+      // a section taller than the screen: page through it to its bottom edge first
+      if (dir > 0 && curH > vh + 4 && y + vh < cur.top + curH - 4) {
+        busyUntil = performance.now() + 650;
+        window.scrollTo({ top: Math.min(cur.top + curH - vh, y + Math.round(vh * 0.85)), behavior });
+        return true;
+      }
+      if (dir < 0 && y > cur.top + 4) {
+        busyUntil = performance.now() + 650;
+        window.scrollTo({ top: Math.max(cur.top, y - Math.round(vh * 0.85)), behavior });
+        return true;
+      }
+      const next = list[Math.min(list.length - 1, Math.max(0, i + dir))];
+      if (!next || next === cur) return true;
+      busyUntil = performance.now() + 650;
+      window.scrollTo({ top: next.top, behavior });
+      return true;
+    };
+    const inOverlay = (t) => t && t.closest && t.closest('.sheet, .sheet-backdrop, [role="dialog"]');
+    const onWheel = (e) => {
+      if (inOverlay(e.target) || e.ctrlKey || Math.abs(e.deltaY) < 2) return;
+      const now = performance.now();
+      const quiet = now - lastWheel > 220; lastWheel = now;
+      if (now < busyUntil || !quiet) { // still gliding, or the tail of the same flick (trackpads keep sending)
+        e.preventDefault();
+        return;
+      }
+      if (go(e.deltaY > 0 ? 1 : -1)) e.preventDefault();
+    };
+    const onTouchStart = (e) => { if (!inOverlay(e.target)) { touchY = e.touches[0].clientY; touchT = performance.now(); touchFrom = window.scrollY; } };
+    const onTouchEnd = (e) => {
+      if (touchY == null) return;
+      const dy = touchY - (e.changedTouches[0]?.clientY ?? touchY); touchY = null;
+      if (Math.abs(dy) < 30 || performance.now() < busyUntil) return;
+      // wait for the finger's own momentum to settle a moment, then glide to the section
+      const from = touchFrom;
+      setTimeout(() => go(dy > 0 ? 1 : -1, from), 60);
+    };
+    // After any scroll comes to rest between two sections (a drag, the scrollbar, a key),
+    // glide to the nearer one, unless the reader is inside a tall section.
+    let idle = 0;
+    const onScroll = () => {
+      clearTimeout(idle);
+      idle = setTimeout(() => {
+        if (performance.now() < busyUntil || touchY != null) return;
+        const list = stops(); const y = window.scrollY;
+        const vh = window.innerHeight - BAR - (window.innerWidth < 768 ? 60 : 0);
+        const i = currentIndex(list); const cur = list[i]; const nxt = list[i + 1];
+        if (cur.h > vh + 4 && y <= cur.top + cur.h - vh + 4) return; // resting inside a tall section
+        const target = nxt && (y - cur.top) > (nxt.top - cur.top) / 2 ? nxt : cur;
+        if (Math.abs(target.top - y) > 3 && (y + window.innerHeight) < document.documentElement.scrollHeight - 2) {
+          busyUntil = performance.now() + 650;
+          window.scrollTo({ top: target.top, behavior: reducedMotion() ? 'auto' : 'smooth' });
+        }
+      }, 180);
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      clearTimeout(idle);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchend', onTouchEnd);
+    };
   }, [tab]);
 
   // Changing screen: the new content settles in from 8px below (260ms, ease-out). Home has its own entrance.
@@ -1099,7 +1279,9 @@ export default function InventoryManagementSystem() {
   };
 
   const loadSample = () => {
-    commit('loading the examples', [...products, ...sampleShop()]);
+    const items = sampleShop();
+    const history = sampleHistory(items);
+    commit('loading the examples', [...products, ...items], history);
     setIsDemo(true);
     setTab('home');
     log('info', 'Added 7 example products. Try tapping “Bread loaf” to sell one.');
@@ -1250,7 +1432,7 @@ export default function InventoryManagementSystem() {
     const inStoreroom = products.filter((p) => p.storeroom_stock > 0).sort((a, b) => isLow(b) - isLow(a) || a.name.localeCompare(b.name));
     const toSummary = () => document.getElementById('home-summary')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return (
-      <div className="home-page space-y-24 md:space-y-32">
+      <div className="home-page">
         <section className="home-hero">
           <React.Suspense fallback={null}><Hero3D className="hero-3d" /></React.Suspense>
           <div ref={heroRef} className="hero-copy">
@@ -1266,7 +1448,7 @@ export default function InventoryManagementSystem() {
           </button>
         </section>
 
-        <section id="home-summary" className="scroll-mt-20 space-y-5">
+        <section id="home-summary" data-panel className="home-panel space-y-5">
           <div data-reveal>
             <h2 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">This is your summary</h2>
             <p className="mt-1 text-slate-600">{dateText}</p>
@@ -1312,7 +1494,7 @@ export default function InventoryManagementSystem() {
         </section>
 
         {products.length > 0 && (
-          <section className="space-y-5">
+          <section data-panel className="home-panel space-y-5">
             <div data-reveal>
               <h2 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">Add products</h2>
               <p className="mt-1 text-slate-600">When stock arrives, scan the box, or tap a product with no barcode.</p>
@@ -1328,11 +1510,11 @@ export default function InventoryManagementSystem() {
               <div>
                 <h3 className="text-sm font-medium text-slate-600">In the storeroom</h3>
                 <ul>
-                  {inStoreroom.slice(0, 5).map((p) => (
+                  {inStoreroom.slice(0, 3).map((p) => (
                     <li key={p.id} className="flex items-center gap-3 py-2">
                       <span className="min-w-0 flex-1">
                         <span className="block font-semibold">{p.name}</span>
-                        <span className="block text-sm text-slate-600">{describeBack(p)} waiting{lastAt[p.id]?.DELIVERY ? <>, arrived <time dateTime={new Date(lastAt[p.id].DELIVERY).toISOString()} title={exactWhen(lastAt[p.id].DELIVERY)}>{when(lastAt[p.id].DELIVERY)}</time></> : null}</span>
+                        <span className="block text-sm text-slate-600">{describeBack(p)} waiting{lastAt[p.id]?.DELIVERY ? <>, arrived <time className="whitespace-nowrap" dateTime={new Date(lastAt[p.id].DELIVERY).toISOString()} title={exactWhen(lastAt[p.id].DELIVERY)}>{when(lastAt[p.id].DELIVERY)}</time></> : null}</span>
                       </span>
                       <button type="button" onClick={() => moveToShelf(p, 'Home')} className={`${btn.base} ${btn.text}`}>
                         {p.units_per_box > 1 ? 'Open box' : 'To shelf'}
@@ -1340,6 +1522,9 @@ export default function InventoryManagementSystem() {
                     </li>
                   ))}
                 </ul>
+                {inStoreroom.length > 3 && (
+                  <button type="button" onClick={() => setTab('delivery')} className={`${btn.base} ${btn.text} -ml-2`}>See all {inStoreroom.length} in the storeroom</button>
+                )}
               </div>
             )}
             <div className="-ml-2 flex flex-wrap gap-4">
@@ -1354,7 +1539,7 @@ export default function InventoryManagementSystem() {
         )}
 
         {products.length > 0 && (
-          <section className="space-y-5">
+          <section data-panel className="home-panel space-y-5">
             <div data-reveal>
               <h2 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">Sell</h2>
               <p className="mt-1 text-slate-600">Tap a product to sell one, or scan it.</p>
@@ -1617,7 +1802,7 @@ export default function InventoryManagementSystem() {
                   <li key={p.id} className={`flex items-center gap-3 py-3`}>
                     <div className="min-w-0 flex-1">
                       <p className="flex items-center gap-2 font-medium"><span className="truncate">{p.name}</span></p>
-                      <p className="text-sm text-slate-500">{waiting ? 'Scan one packet now to link it' : <>{describeBack(p)} waiting{lastAt[p.id]?.DELIVERY ? <>, arrived <time dateTime={new Date(lastAt[p.id].DELIVERY).toISOString()} title={exactWhen(lastAt[p.id].DELIVERY)}>{when(lastAt[p.id].DELIVERY)}</time></> : null}</>}</p>
+                      <p className="text-sm text-slate-500">{waiting ? 'Scan one packet now to link it' : <>{describeBack(p)} waiting{lastAt[p.id]?.DELIVERY ? <>, arrived <time className="whitespace-nowrap" dateTime={new Date(lastAt[p.id].DELIVERY).toISOString()} title={exactWhen(lastAt[p.id].DELIVERY)}>{when(lastAt[p.id].DELIVERY)}</time></> : null}</>}</p>
                     </div>
                     <button type="button" disabled={waiting} onClick={() => openBox(p)} className={`${btn.base} ${btn.text} shrink-0`}>
                       {waiting ? 'Scanning…' : p.units_per_box > 1 ? 'Open box' : 'To shelf'}
