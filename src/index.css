@@ -14,6 +14,7 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
+html, body { overflow-x: clip; } /* nothing (like the 3D boxes) may widen the page past the screen */
 html { background: #011957; min-height: 100%; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
 body { font-size: 16px; line-height: 1.5; font-feature-settings: 'tnum' 0; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3 { text-wrap: balance; }
@@ -67,7 +68,7 @@ input, textarea { caret-color: #4cc2ff; }
   }
   .w11-side { display: none; }
   .w11-sheet {
-    flex: 1; padding: 20px 16px 112px;
+    flex: 1; padding: 20px 16px 112px; overflow-x: clip; min-width: 0;
   }
   @media (min-width: 768px) {
     /* One screen: the app fills the browser; menu and content share one surface. */
@@ -222,7 +223,7 @@ button:not(:disabled):active { transform: scale(0.97); }
 }
 
 /* The four 3D boxes: over the peak on a phone, beside the greeting on a computer. */
-.hero-3d { position: absolute; z-index: 0; right: -6%; top: 40%; width: min(64vw, 290px); aspect-ratio: 1; }
+.hero-3d { position: absolute; z-index: 0; right: -16%; top: 33%; width: min(96vw, 420px); aspect-ratio: 1; }
 .hero-copy, .home-hero > button { position: relative; z-index: 1; }
 .hero-3d canvas { display: block; transition: opacity 120ms linear; }
 @media (min-width: 768px) {

@@ -55,6 +55,41 @@ const fmt = (n) => `${n < -0.004 ? '−' : ''}$${Math.abs(n || 0).toFixed(2)}`;
 const unitCost = (p) => (p.units_per_box > 0 ? (p.bulk_buying_price || 0) / p.units_per_box : 0);
 const isLow = (p) => p.shelf_stock < p.reorder_level;
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// Dates as people say them: "Today, 14:05", "Yesterday, 09:12", "Thu 10 Dec, 16:40" (year added if not this year).
+const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+const dayWord = (t, long = false) => {
+  const d = new Date(t); const now = new Date(); const yest = new Date(now); yest.setDate(now.getDate() - 1);
+  if (sameDay(d, now)) return 'Today';
+  if (sameDay(d, yest)) return 'Yesterday';
+  const opts = long ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' };
+  if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+  return d.toLocaleDateString([], opts);
+};
+const when = (t) => `${dayWord(t)}, ${clock(t)}`;
+const exactWhen = (t) => new Date(t).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+// What happened, in words; the name is left out on a product's own page.
+const txText = (t, withName = true) => {
+  const n = withName ? ` ${t.name}` : '';
+  if (t.type === 'SALE') return `Sold ${t.qty}${n}`;
+  if (t.type === 'DELIVERY') return `Received${t.note ? ` ${t.note.replace(/^first delivery: /, '')}` : ''}${withName ? ` of${n}` : ''}, ${plural(t.qty, 'unit')}`;
+  if (t.type === 'MOVE') return `Put ${t.qty}${n} on the shelf`;
+  return `Wrote off ${t.qty}${n}`;
+};
+const fromText = (period, from) => {
+  if (period === 'today') return `From midnight to now, ${clock(Date.now())}.`;
+  const d = new Date(from).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  return `From ${d} to now, ${clock(Date.now())}.`;
+};
+// Start of the accounts period (weeks start on Monday).
+const periodStart = (period) => {
+  if (period === 'all') return 0;
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  if (period === 'week') d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  if (period === 'month') d.setDate(1);
+  return d.getTime();
+};
+const PERIODS = [['today', 'Today'], ['week', 'This week'], ['month', 'This month'], ['all', 'All time']];
+const PERIOD_PROFIT = { today: 'today', week: 'this week', month: 'this month', all: 'so far' };
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 function statusOf(p) {
@@ -574,6 +609,7 @@ export default function InventoryManagementSystem() {
 
   /* --- interface state --- */
   const [tab, setTab] = useState('home');
+  const [period, setPeriod] = useState('all');
   const [scanValue, setScanValue] = useState('');
   const [keyboardOn, setKeyboardOn] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
@@ -775,10 +811,22 @@ export default function InventoryManagementSystem() {
   const tiles = useMemo(() => products.filter((p) => p.quick_tile).sort((a, b) => a.name.localeCompare(b.name)), [products]);
   const pendingProduct = products.find((p) => p.id === pendingLinkId) || null;
 
+  // The latest time each thing happened to each product: box received, put on shelf, sold, written off.
+  const lastAt = useMemo(() => {
+    const m = {};
+    for (const t of transactions) {
+      const e = m[t.product_id] || (m[t.product_id] = {});
+      if (!e[t.type] || t.t > e[t.type]) e[t.type] = t.t;
+    }
+    return m;
+  }, [transactions]);
+
   const finance = useMemo(() => {
     let revenue = 0, cogs = 0, loss = 0, bought = 0, unitsSold = 0;
     const per = {};
-    for (const t of transactions) {
+    const from = periodStart(period);
+    const inPeriod = transactions.filter((t) => t.t >= from);
+    for (const t of inPeriod) {
       const row = per[t.product_id] || (per[t.product_id] = { id: t.product_id, name: t.name, sold: 0, revenue: 0, cogs: 0, lost: 0, loss: 0 });
       if (t.type === 'SALE') { revenue += t.revenue; cogs += t.cost; unitsSold += t.qty; row.sold += t.qty; row.revenue += t.revenue; row.cogs += t.cost; }
       else if (t.type === 'LOSS') { loss += t.cost; row.lost += t.qty; row.loss += t.cost; }
@@ -786,8 +834,8 @@ export default function InventoryManagementSystem() {
     }
     const stockValue = products.reduce((s, p) => s + (p.storeroom_stock + p.shelf_stock) * unitCost(p), 0);
     const rows = Object.values(per).filter((r) => r.sold || r.lost).sort((a, b) => b.revenue - a.revenue);
-    return { revenue, cogs, loss, bought, unitsSold, stockValue, net: revenue - cogs - loss, rows };
-  }, [transactions, products]);
+    return { revenue, cogs, loss, bought, unitsSold, stockValue, net: revenue - cogs - loss, rows, inPeriod, from };
+  }, [transactions, products, period]);
 
 
   /* --- core plumbing --- */
@@ -1161,7 +1209,7 @@ export default function InventoryManagementSystem() {
               <button type="button" onClick={() => openDraft(unknownCode)} className="font-semibold text-link underline underline-offset-2">Set it up as a new box</button>
             </>
           ) : lastEvent ? (
-            <span className={eventTone[lastEvent.kind]}>{lastEvent.msg}</span>
+            <span className={eventTone[lastEvent.kind]}><time dateTime={new Date(lastEvent.t).toISOString()} title={exactWhen(lastEvent.t)} className="mr-1.5 whitespace-nowrap tabular-nums text-slate-500">{clock(lastEvent.t)}</time>{lastEvent.msg}</span>
           ) : (
             <span className="text-slate-500">{onDelivery
               ? 'No scanner? Type the number under the barcode and press Enter.'
@@ -1284,7 +1332,7 @@ export default function InventoryManagementSystem() {
                     <li key={p.id} className="flex items-center gap-3 py-2">
                       <span className="min-w-0 flex-1">
                         <span className="block font-semibold">{p.name}</span>
-                        <span className="block text-sm text-slate-600">{describeBack(p)} waiting</span>
+                        <span className="block text-sm text-slate-600">{describeBack(p)} waiting{lastAt[p.id]?.DELIVERY ? <>, arrived <time dateTime={new Date(lastAt[p.id].DELIVERY).toISOString()} title={exactWhen(lastAt[p.id].DELIVERY)}>{when(lastAt[p.id].DELIVERY)}</time></> : null}</span>
                       </span>
                       <button type="button" onClick={() => moveToShelf(p, 'Home')} className={`${btn.base} ${btn.text}`}>
                         {p.units_per_box > 1 ? 'Open box' : 'To shelf'}
@@ -1415,6 +1463,7 @@ export default function InventoryManagementSystem() {
           <ol>
             {activity.slice(0, 5).map((a) => (
               <li key={a.id} className="flex items-start gap-3 py-3 text-sm">
+                <time dateTime={new Date(a.t).toISOString()} title={exactWhen(a.t)} className="w-[4.75rem] shrink-0 whitespace-nowrap tabular-nums text-slate-500">{clock(a.t)}</time>
                 <span className="text-slate-700">{a.msg}</span>
               </li>
             ))}
@@ -1568,7 +1617,7 @@ export default function InventoryManagementSystem() {
                   <li key={p.id} className={`flex items-center gap-3 py-3`}>
                     <div className="min-w-0 flex-1">
                       <p className="flex items-center gap-2 font-medium"><span className="truncate">{p.name}</span></p>
-                      <p className="text-sm text-slate-500">{waiting ? 'Scan one packet now to link it' : `${describeBack(p)} waiting`}</p>
+                      <p className="text-sm text-slate-500">{waiting ? 'Scan one packet now to link it' : <>{describeBack(p)} waiting{lastAt[p.id]?.DELIVERY ? <>, arrived <time dateTime={new Date(lastAt[p.id].DELIVERY).toISOString()} title={exactWhen(lastAt[p.id].DELIVERY)}>{when(lastAt[p.id].DELIVERY)}</time></> : null}</>}</p>
                     </div>
                     <button type="button" disabled={waiting} onClick={() => openBox(p)} className={`${btn.base} ${btn.text} shrink-0`}>
                       {waiting ? 'Scanning…' : p.units_per_box > 1 ? 'Open box' : 'To shelf'}
@@ -1650,6 +1699,10 @@ export default function InventoryManagementSystem() {
             {row('In the storeroom', describeBack(p))}
             {row('Sells for', fmt(p.unit_selling_price))}
             {row('Costs you', `${fmt(unitCost(p))} each`)}
+            {row('Added', <time dateTime={new Date(p.created_at).toISOString()} title={exactWhen(p.created_at)}>{when(p.created_at)}</time>)}
+            {[['DELIVERY', 'Last box received'], ['MOVE', 'Last put on the shelf'], ['SALE', 'Last sold'], ['LOSS', 'Last written off']].map(([k, label]) => (
+              lastAt[p.id]?.[k] ? <React.Fragment key={k}>{row(label, <time dateTime={new Date(lastAt[p.id][k]).toISOString()} title={exactWhen(lastAt[p.id][k])}>{when(lastAt[p.id][k])}</time>)}</React.Fragment> : null
+            ))}
             <div className="flex items-center justify-between gap-4 py-3">
               <dt><label htmlFor="pd-reorder" className="text-slate-500">Warn me below</label></dt>
               <dd>
@@ -1668,6 +1721,24 @@ export default function InventoryManagementSystem() {
               </dd>
             </div>
           </dl>
+          {(() => {
+            const hist = transactions.filter((t) => t.product_id === p.id).slice(0, 30);
+            if (!hist.length) return null;
+            return (
+              <div className="mt-4">
+                <h3 className="text-sm font-semibold">History</h3>
+                <ol className="mt-1 text-sm">
+                  {hist.map((t) => (
+                    <li key={t.id} className="flex items-baseline gap-3 py-2">
+                      <time dateTime={new Date(t.t).toISOString()} title={exactWhen(t.t)} className="w-40 shrink-0 tabular-nums text-slate-500">{when(t.t)}</time>
+                      <span className="min-w-0 flex-1">{txText(t, false)}</span>
+                      <span className="shrink-0 tabular-nums text-slate-500">{t.type === 'SALE' ? `+${fmt(t.revenue)}` : t.type === 'LOSS' ? `−${fmt(t.cost)}` : t.type === 'DELIVERY' && t.cost ? `−${fmt(t.cost)}` : ''}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            );
+          })()}
           {(p.box_barcode || p.item_barcode) && (
             <p className="mt-1 font-mono text-xs text-slate-500">{[p.box_barcode && `box ${p.box_barcode}`, p.item_barcode && `packet ${p.item_barcode}`].filter(Boolean).join(' · ')}</p>
           )}
@@ -1692,13 +1763,23 @@ export default function InventoryManagementSystem() {
     const lossy = finance.net < 0;
     return (
       <>
+        <div className="-ml-2 flex flex-wrap gap-1" role="group" aria-label="Show accounts for">
+          {PERIODS.map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={period === k} onClick={() => setPeriod(k)} className={`${btn.base} ${period === k ? btn.textOn : btn.text}`}>{label}</button>
+          ))}
+        </div>
         <section className="py-2">
-          <p className="text-sm text-slate-500">{lossy ? 'Loss so far' : 'Profit so far'}</p>
+          <p className="text-sm text-slate-500">{lossy ? 'Loss' : 'Profit'} {PERIOD_PROFIT[period]}</p>
           <p className={`mt-1 font-display text-[44px] font-semibold leading-tight tracking-[-0.01em] tabular-nums ${lossy ? 'text-red-600' : 'text-slate-900'}`}><CountUp value={Math.abs(finance.net)} format={fmt} /></p>
           <p className="mt-3 max-w-prose text-sm leading-relaxed text-slate-600">
             {finance.revenue > 0 || finance.loss > 0 ? (
               <>You took in {fmt(finance.revenue)}. The goods you sold cost {fmt(finance.cogs)}{finance.loss > 0 ? <>, and {fmt(finance.loss)} was written off as broken or spoiled</> : null}.</>
-            ) : 'Nothing sold yet. Every sale adds to this.'}
+            ) : period === 'all' ? 'Nothing sold yet. Every sale adds to this.' : 'Nothing sold in this time.'}
+          </p>
+          <p className="mt-1 text-sm text-slate-500">
+            {period === 'all'
+              ? (transactions.length ? <>From {when(transactions[transactions.length - 1].t)} to now.</> : null)
+              : fromText(period, finance.from)}
           </p>
         </section>
 
@@ -1738,18 +1819,37 @@ export default function InventoryManagementSystem() {
               </div>
             )}
 
-            {transactions.length > 0 && (
+            {finance.inPeriod.length > 0 && (
               <div>
-                <h3 className="mb-2 text-sm font-medium">Every movement</h3>
-                <ul className="max-h-80 overflow-y-auto text-sm">
-                  {transactions.slice(0, 100).map((t) => (
-                    <li key={t.id} className="flex items-baseline gap-3 py-2">
-                      <span className="w-12 shrink-0 text-xs tabular-nums text-slate-500">{clock(t.t)}</span>
-                      <span className="min-w-0 flex-1 truncate">{{ SALE: 'Sold', DELIVERY: 'Received', LOSS: 'Wrote off', MOVE: 'Shelved' }[t.type]} {t.qty} {t.name}</span>
-                      <span className="shrink-0 tabular-nums text-slate-500">{t.type === 'SALE' ? `+${fmt(t.revenue)}` : t.type === 'LOSS' ? `−${fmt(t.cost)}` : ''}</span>
-                    </li>
-                  ))}
-                </ul>
+                <h3 className="mb-1 text-sm font-medium">Every movement, with date and time</h3>
+                <div className="max-h-[28rem] overflow-y-auto overscroll-contain text-sm">
+                  {(() => {
+                    const days = [];
+                    finance.inPeriod.slice(0, 300).forEach((t) => {
+                      const key = new Date(t.t).toDateString();
+                      let d = days[days.length - 1];
+                      if (!d || d.key !== key) { d = { key, t: t.t, items: [], sales: 0 }; days.push(d); }
+                      d.items.push(t); if (t.type === 'SALE') d.sales += t.revenue;
+                    });
+                    return days.map((d) => (
+                      <section key={d.key} className="pt-4">
+                        <h4 className="flex justify-between gap-4 pb-1 font-semibold">
+                          <span>{dayWord(d.t, true)}</span>
+                          {d.sales > 0 && <span className="tabular-nums text-slate-600">Sales {fmt(d.sales)}</span>}
+                        </h4>
+                        <ol>
+                          {d.items.map((t) => (
+                            <li key={t.id} className="flex items-baseline gap-3 py-1.5">
+                              <time dateTime={new Date(t.t).toISOString()} title={exactWhen(t.t)} className="w-[4.75rem] shrink-0 whitespace-nowrap tabular-nums text-slate-500">{clock(t.t)}</time>
+                              <span className="min-w-0 flex-1">{txText(t)}</span>
+                              <span className="shrink-0 tabular-nums text-slate-500">{t.type === 'SALE' ? `+${fmt(t.revenue)}` : t.type === 'LOSS' ? `−${fmt(t.cost)}` : t.type === 'DELIVERY' && t.cost ? `−${fmt(t.cost)}` : ''}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </section>
+                    ));
+                  })()}
+                </div>
               </div>
             )}
 
