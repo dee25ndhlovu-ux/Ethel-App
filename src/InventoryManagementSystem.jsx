@@ -489,6 +489,9 @@ const blankDraft = (code = '') => ({
 });
 
 /* ---------- motion helpers ---------- */
+// The 3D boxes load only when Home is shown, so other screens stay light.
+const Hero3D = React.lazy(() => import('./Hero3D.jsx'));
+
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 // Money that changes rolls to its new value instead of jumping (ease-out quint, 700ms).
@@ -709,7 +712,7 @@ export default function InventoryManagementSystem() {
       if (scannerRef.current && document.body.contains(scannerRef.current)) return; // the scan box handles it
       const a = document.activeElement;
       if (a && a.closest && a.closest('input, textarea, select, [contenteditable="true"]')) return;
-      const now = performance.now();
+      const now = e.timeStamp || performance.now(); // when the key was pressed, so a busy page cannot stretch a scanner's burst
       if (now - last > 100) buf = '';
       last = now;
       if (e.key === 'Enter') {
@@ -1201,6 +1204,7 @@ export default function InventoryManagementSystem() {
     return (
       <div className="home-page space-y-24 md:space-y-32">
         <section className="home-hero">
+          <React.Suspense fallback={null}><Hero3D className="hero-3d" /></React.Suspense>
           <div ref={heroRef} className="hero-copy">
             <h1 className="rise font-display text-[44px] font-semibold leading-[1.05] tracking-[-0.02em] text-white sm:text-[64px] md:text-[80px]">
               Hello{name ? `, ${name}` : ''}

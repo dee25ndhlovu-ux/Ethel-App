@@ -52,7 +52,7 @@ input, textarea { caret-color: #4cc2ff; }
   .home-hero {
     min-height: calc(100svh - 48px - 60px - 40px);
     display: flex; flex-direction: column; justify-content: space-between; gap: 32px;
-    padding-top: 3vh; text-shadow: 0 1px 16px rgba(0, 10, 50, 0.45);
+    padding-top: 3vh; text-shadow: 0 1px 16px rgba(0, 10, 50, 0.45); position: relative;
   }
   .w11-tbar {
     position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px;
@@ -219,4 +219,12 @@ button:not(:disabled):active { transform: scale(0.97); }
 }
 @media (prefers-reduced-transparency: reduce) {
   .w11-tbar[data-scrolled='true'], .w11-bottomnav, .toast { background: #0a1d4c; backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+
+/* The four 3D boxes: over the peak on a phone, beside the greeting on a computer. */
+.hero-3d { position: absolute; z-index: 0; right: -6%; top: 40%; width: min(64vw, 290px); aspect-ratio: 1; }
+.hero-copy, .home-hero > button { position: relative; z-index: 1; }
+.hero-3d canvas { display: block; transition: opacity 120ms linear; }
+@media (min-width: 768px) {
+  .hero-3d { right: -18%; top: 30%; width: min(44vw, 540px); }
 }
