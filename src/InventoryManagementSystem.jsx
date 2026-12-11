@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 
 /* =====================================================================
    OCTAVIOUS · STOCK, DELIVERIES & TILL (single-file prototype)
@@ -196,7 +196,7 @@ function useScannerAutofocus(ref, enabled) {
 
 const CSS = `
 @keyframes imsFlash { from { opacity: 1 } to { opacity: 0 } }
-.ims-flash { animation: imsFlash .7s ease-out forwards }
+.ims-flash { animation: imsFlash .8s cubic-bezier(0.23, 1, 0.32, 1) forwards }
 @keyframes imsLaser { 0%,100% { top: 12% } 50% { top: 84% } }
 .ims-laser { animation: imsLaser 2.2s ease-in-out infinite }
 @media (prefers-reduced-motion: reduce) {
@@ -488,6 +488,81 @@ const blankDraft = (code = '') => ({
   quick_tile: null, // null = automatic: on only when the product has no barcode at all
 });
 
+/* ---------- motion helpers ---------- */
+const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+// Money that changes rolls to its new value instead of jumping (ease-out quint, 700ms).
+// Written straight to the text node each frame, so React does not re-render 60 times a second.
+function CountUp({ value, format }) {
+  const ref = useRef(null);
+  const from = useRef(reducedMotion() ? value : 0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    if (reducedMotion()) { el.textContent = format(value); from.current = value; return undefined; }
+    const start = performance.now(); const a = from.current; let raf = 0;
+    const step = (now) => {
+      const k = Math.min(1, (now - start) / 700); const e = 1 - (1 - k) ** 5;
+      const v = a + (value - a) * e; el.textContent = format(v); from.current = v;
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value, format]);
+  return <span ref={ref}>{format(from.current)}</span>;
+}
+
+// Phone sheets follow the finger down from the grabber and close on a flick or a long pull
+// (Apple's momentum projection); a short pull springs back.
+function useSheetDrag(onClose) {
+  const ref = useRef(null);
+  const st = useRef(null);
+  const project = (v) => (v / 1000) * 0.998 / (1 - 0.998);
+  const down = (e) => {
+    if (st.current || !ref.current) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const t = performance.now();
+    st.current = { id: e.pointerId, y0: e.clientY, dy: 0, hist: [[e.clientY, t]] };
+    ref.current.style.animation = 'none';
+    ref.current.style.transition = 'none';
+  };
+  const move = (e) => {
+    const s = st.current; const el = ref.current;
+    if (!s || !el || e.pointerId !== s.id) return;
+    const dy = e.clientY - s.y0; s.dy = dy;
+    const h = el.offsetHeight || 1;
+    const y = dy >= 0 ? dy : -((-dy * h * 0.55) / (h + 0.55 * -dy)); // rubber-band upward
+    el.style.transform = `translate3d(0, ${y}px, 0)`;
+    s.hist.push([e.clientY, performance.now()]); if (s.hist.length > 5) s.hist.shift();
+  };
+  const up = (e) => {
+    const s = st.current; const el = ref.current;
+    if (!s || !el || e.pointerId !== s.id) return;
+    st.current = null;
+    const [y1, t1] = s.hist[0]; const [y2, t2] = s.hist[s.hist.length - 1];
+    const v = ((y2 - y1) / Math.max(1, t2 - t1)) * 1000; // px per second
+    const h = el.offsetHeight;
+    if (v > 0 && (s.dy + project(v) > h * 0.5 || v > 900)) {
+      el.style.transition = 'transform 260ms var(--ease-out)';
+      el.style.transform = `translate3d(0, ${h + 24}px, 0)`;
+      const back = el.parentElement; if (back) { back.style.transition = 'opacity 260ms var(--ease-out)'; back.style.opacity = '0'; }
+      setTimeout(onClose, 250);
+    } else {
+      el.style.transition = 'transform 420ms var(--ease-drawer)';
+      el.style.transform = '';
+    }
+  };
+  return { ref, handle: { onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up } };
+}
+
+function Grabber({ handle }) {
+  return (
+    <div {...handle} className="sheet-grab -mx-5 -mt-3 mb-1 flex h-7 cursor-grab items-center justify-center sm:hidden" aria-hidden="true">
+      <span className="h-[5px] w-10 rounded-full bg-white/30" />
+    </div>
+  );
+}
+
 export default function InventoryManagementSystem() {
   /* --- persistent state --- */
   const [products, setProducts] = useState(() => loadJSON(KEYS.products, []).map(normalizeProduct));
@@ -500,6 +575,7 @@ export default function InventoryManagementSystem() {
   const [keyboardOn, setKeyboardOn] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
   const [flash, setFlash] = useState(null);
+  const [toast, setToast] = useState(null);
   const [pendingLinkId, setPendingLinkId] = useState(null);
   const [unknownCode, setUnknownCode] = useState(null);
   const [draft, setDraft] = useState(null);
@@ -541,18 +617,83 @@ export default function InventoryManagementSystem() {
   // and jump to the screen that handles it: box codes to Add products, the rest to Sell.
   const scanRef = useRef(null);
 
-  // On Home the mountain shows clearly behind the greeting; a light wash fades in as you scroll down
-  // so the summary stays easy to read. Other screens keep the wash on.
+  // One scroll handler drives the scene, writing only transform and opacity, once per frame:
+  // the photo drifts up slower than the page (parallax), the greeting lifts and fades away,
+  // the night scrim deepens under the text, and the top bar gains its material once content
+  // slides under it.
   const washRef = useRef(null);
+  const photoRef = useRef(null);
+  const heroRef = useRef(null);
+  const barRef = useRef(null);
+  const mainRef = useRef(null);
   useEffect(() => {
-    const el = washRef.current;
-    if (!el) return undefined;
-    if (tab !== 'home') { el.style.opacity = '1'; return undefined; }
-    const onScroll = () => { el.style.opacity = String(Math.min(1, window.scrollY / (window.innerHeight * 0.6))); };
-    onScroll();
+    const still = reducedMotion();
+    let raf = 0;
+    const paint = () => {
+      raf = 0;
+      const y = window.scrollY; const vh = window.innerHeight;
+      if (washRef.current) washRef.current.style.opacity = tab === 'home' ? String(Math.min(1, y / (vh * 0.6))) : '1';
+      if (photoRef.current && !still) photoRef.current.style.transform = `translate3d(0, ${-Math.min(y * 0.12, vh * 0.18)}px, 0)`;
+      if (heroRef.current && tab === 'home' && !still) {
+        const k = Math.min(1, y / (vh * 0.55));
+        heroRef.current.style.opacity = String(1 - k);
+        heroRef.current.style.transform = `translate3d(0, ${-y * 0.25}px, 0)`;
+      }
+      if (barRef.current) barRef.current.dataset.scrolled = y > 8 ? 'true' : 'false';
+    };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(paint); };
+    paint();
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    window.addEventListener('resize', onScroll);
+    return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); cancelAnimationFrame(raf); };
   }, [tab]);
+
+  // Changing screen: the new content settles in from 8px below (260ms, ease-out). Home has its own entrance.
+  const firstTab = useRef(true);
+  useEffect(() => {
+    if (firstTab.current) { firstTab.current = false; return; }
+    if (tab === 'home' || reducedMotion() || !mainRef.current?.animate) return;
+    mainRef.current.animate(
+      [{ opacity: 0, transform: 'translate3d(0, 8px, 0)' }, { opacity: 1, transform: 'none' }],
+      { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+    );
+  }, [tab]);
+
+  // Home's sections rise into view the first time they scroll in: heading, words, then each row,
+  // 70ms apart. Content only hides when the browser can reveal it again.
+  useLayoutEffect(() => {
+    if (!reducedMotion() && 'IntersectionObserver' in window) document.documentElement.classList.add('reveal-on');
+  }, []);
+  useEffect(() => {
+    if (tab !== 'home' || !('IntersectionObserver' in window)) return undefined;
+    const io = new IntersectionObserver((entries) => {
+      let i = 0;
+      entries.forEach((en) => {
+        if (!en.isIntersecting) return;
+        en.target.style.transitionDelay = `${Math.min(i, 8) * 70}ms`;
+        en.target.classList.add('is-in');
+        io.unobserve(en.target);
+        i += 1;
+      });
+    }, { rootMargin: '0px 0px -8% 0px' });
+    document.querySelectorAll('.home-page [data-reveal]:not(.is-in)').forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  });
+
+  // A short note rises from the bottom after a sale or a delivery on Home, where there is no status line.
+  const lastAct = useRef(activity[0]?.id);
+  useEffect(() => {
+    const a = activity[0];
+    if (!a || a.id === lastAct.current) return undefined;
+    lastAct.current = a.id;
+    if (tab !== 'home' || !['sale', 'delivery', 'move', 'error'].includes(a.kind)) return undefined;
+    setToast({ msg: a.msg, kind: a.kind, show: true });
+    const t = setTimeout(() => setToast((x) => (x ? { ...x, show: false } : x)), 2600);
+    return () => clearTimeout(t);
+  }, [activity, tab]);
+
+  const detailDrag = useSheetDrag(() => setDetailId(null));
+  const woDrag = useSheetDrag(() => setWriteOff(null));
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   useEffect(() => {
     let buf = '';
@@ -1052,23 +1193,23 @@ export default function InventoryManagementSystem() {
     const inStoreroom = products.filter((p) => p.storeroom_stock > 0).sort((a, b) => isLow(b) - isLow(a) || a.name.localeCompare(b.name));
     const toSummary = () => document.getElementById('home-summary')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return (
-      <div className="space-y-24 md:space-y-32">
+      <div className="home-page space-y-24 md:space-y-32">
         <section className="home-hero">
-          <div>
-            <h1 className="font-display text-[44px] font-semibold leading-[1.05] tracking-[-0.02em] text-white sm:text-[64px] md:text-[80px]">
+          <div ref={heroRef} className="hero-copy">
+            <h1 className="rise font-display text-[44px] font-semibold leading-[1.05] tracking-[-0.02em] text-white sm:text-[64px] md:text-[80px]">
               Hello{name ? `, ${name}` : ''}
             </h1>
-            <p className="font-display mt-3 text-[26px] font-medium leading-tight tracking-[-0.01em] text-white/90 sm:text-[34px]">welcome to Octavious</p>
-            <p className="mt-4 text-base text-white/75">{dateText}</p>
+            <p style={{ animationDelay: '140ms' }} className="rise font-display mt-3 text-[26px] font-medium leading-tight tracking-[-0.01em] text-white/90 sm:text-[34px]">welcome to Octavious</p>
+            <p style={{ animationDelay: '260ms' }} className="rise mt-4 text-base text-white/75">{dateText}</p>
           </div>
-          <button type="button" onClick={toSummary} className="inline-flex min-h-[44px] items-center gap-2 self-start text-base font-medium text-white/90 hover:text-white">
+          <button type="button" onClick={toSummary} style={{ animationDelay: '520ms' }} className="rise inline-flex min-h-[44px] items-center gap-2 self-start text-base font-medium text-white/90 hover:text-white">
             See your summary
-            <svg viewBox="0 0 24 24" className="h-5 w-5 motion-safe:animate-bounce" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+            <svg viewBox="0 0 24 24" className="hint-nudge h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
           </button>
         </section>
 
         <section id="home-summary" className="scroll-mt-20 space-y-5">
-          <div>
+          <div data-reveal>
             <h2 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">This is your summary</h2>
             <p className="mt-1 text-slate-600">{dateText}</p>
           </div>
@@ -1079,7 +1220,7 @@ export default function InventoryManagementSystem() {
             </p>
           )}
             {products.length === 0 ? renderEmptyShop() : ok ? (
-              <section className="py-2">
+              <section data-reveal className="py-2">
                 <div className="flex items-center gap-3">
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-emerald-700"><Icon name="check" className="h-6 w-6" /></span>
                   <p className="text-xl font-semibold">Everything looks good.</p>
@@ -1087,7 +1228,7 @@ export default function InventoryManagementSystem() {
                 <p className="mt-3 text-slate-600">{sold} {stockLine}</p>
               </section>
             ) : (
-              <section className="py-2">
+              <section data-reveal className="py-2">
                 <div className="flex items-center gap-3">
                   <Icon name="alert" className="h-6 w-6 shrink-0 text-amber-700" />
                   <p className="text-xl font-semibold leading-snug">{attention.length === 1 ? '1 thing needs your attention' : `${attention.length} things need your attention`}</p>
@@ -1114,7 +1255,7 @@ export default function InventoryManagementSystem() {
 
         {products.length > 0 && (
           <section className="space-y-5">
-            <div>
+            <div data-reveal>
               <h2 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">Add products</h2>
               <p className="mt-1 text-slate-600">When stock arrives, scan the box, or tap a product with no barcode.</p>
             </div>
@@ -1156,7 +1297,7 @@ export default function InventoryManagementSystem() {
 
         {products.length > 0 && (
           <section className="space-y-5">
-            <div>
+            <div data-reveal>
               <h2 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">Sell</h2>
               <p className="mt-1 text-slate-600">Tap a product to sell one, or scan it.</p>
             </div>
@@ -1192,9 +1333,9 @@ export default function InventoryManagementSystem() {
     ];
     const fresh = products.length === 0;
     return (
-      <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4">
+      <div className="sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4">
         <div role="dialog" aria-modal="true" aria-labelledby="guide-title"
-          className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-night p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
+          className="sheet max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-night p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
           <h2 id="guide-title" className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">Welcome to Octavious</h2>
           <p className="mt-2 text-slate-600">It keeps count of everything in your shop, so you always know what you have, what sold, and what to reorder.</p>
           <label htmlFor="guide-name" className="mt-5 block text-sm font-medium text-slate-700">What should we call you?</label>
@@ -1234,7 +1375,7 @@ export default function InventoryManagementSystem() {
         const empty = p.shelf_stock < 1;
         return (
           <button key={p.id} type="button" onClick={() => sellOne(p, 'Till button')}
-            className="flex min-h-[60px] items-center gap-3 py-2 text-left transition active:opacity-60">
+            data-reveal className="sell-row flex min-h-[60px] items-center gap-3 py-2 text-left">
             <span className="min-w-0 flex-1">
               <span className={`block font-semibold leading-snug ${empty ? 'text-slate-500' : 'text-slate-900'}`}>{p.name}</span>
               {(empty || isLow(p)) && <span className={`block text-sm ${st.tone}`}>{st.word}</span>}
@@ -1483,9 +1624,10 @@ export default function InventoryManagementSystem() {
       </div>
     );
     return (
-      <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setDetailId(null); }}>
-        <div role="dialog" aria-modal="true" aria-labelledby="pd-title"
-          className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+      <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setDetailId(null); }}>
+        <div ref={detailDrag.ref} role="dialog" aria-modal="true" aria-labelledby="pd-title"
+          className="sheet max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+          <Grabber handle={detailDrag.handle} />
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <h2 id="pd-title" className="text-lg font-semibold">{p.name}</h2>
@@ -1502,7 +1644,7 @@ export default function InventoryManagementSystem() {
               <dt><label htmlFor="pd-reorder" className="text-slate-500">Warn me below</label></dt>
               <dd>
                 <input id="pd-reorder" type="number" min="0" step="1" inputMode="numeric" value={p.reorder_level} onChange={(e) => setReorder(p, e.target.value)}
-                  className="h-10 w-20 rounded-lg border border-slate-300 px-2 text-right text-base tabular-nums outline-none focus:border-link focus:ring-2 focus:ring-white/20" />
+                  className="h-10 w-20 rounded-lg border border-slate-300 bg-white/10 px-2 text-right text-base tabular-nums outline-none focus:border-link focus:ring-2 focus:ring-white/20" />
               </dd>
             </div>
             <div className="flex items-center justify-between gap-4 py-3">
@@ -1542,7 +1684,7 @@ export default function InventoryManagementSystem() {
       <>
         <section className="py-2">
           <p className="text-sm text-slate-500">{lossy ? 'Loss so far' : 'Profit so far'}</p>
-          <p className={`mt-1 font-display text-[44px] font-semibold leading-tight tracking-[-0.01em] tabular-nums ${lossy ? 'text-red-600' : 'text-slate-900'}`}>{fmt(Math.abs(finance.net))}</p>
+          <p className={`mt-1 font-display text-[44px] font-semibold leading-tight tracking-[-0.01em] tabular-nums ${lossy ? 'text-red-600' : 'text-slate-900'}`}><CountUp value={Math.abs(finance.net)} format={fmt} /></p>
           <p className="mt-3 max-w-prose text-sm leading-relaxed text-slate-600">
             {finance.revenue > 0 || finance.loss > 0 ? (
               <>You took in {fmt(finance.revenue)}. The goods you sold cost {fmt(finance.cogs)}{finance.loss > 0 ? <>, and {fmt(finance.loss)} was written off as broken or spoiled</> : null}.</>
@@ -1620,19 +1762,19 @@ export default function InventoryManagementSystem() {
      LAYOUT
      ===================================================================== */
   return (
-    <div className="relative isolate min-h-screen text-slate-900 antialiased [-webkit-tap-highlight-color:transparent]">
+    <div className="relative isolate min-h-[100dvh] text-slate-900 antialiased [-webkit-tap-highlight-color:transparent]">
       <style>{CSS}</style>
 
       {flash && (
         <div key={flash.key} aria-hidden="true"
-          className={`ims-flash pointer-events-none fixed inset-0 z-50 border-8 ${flash.tone === 'blue' ? 'border-blue-500' : flash.tone === 'green' ? 'border-emerald-500' : 'border-red-500'}`} />
+          className={`ims-flash pointer-events-none fixed inset-0 z-50 ${flash.tone === 'blue' ? 'glow-blue' : flash.tone === 'green' ? 'glow-green' : 'glow-red'}`} />
       )}
 
-      <div className="app-photo" aria-hidden="true" /><div className="app-veil" aria-hidden="true" />
+      <div ref={photoRef} className="app-photo" aria-hidden="true"><div className="app-photo-img" /></div><div className="app-veil" aria-hidden="true" />
       <div ref={washRef} className="app-wash" aria-hidden="true" />
 
       <div className="w11-win">
-        <header className="w11-tbar">
+        <header ref={barRef} className="w11-tbar">
           <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0" aria-hidden="true">
             <rect x="1" y="1" width="6.5" height="6.5" rx="1" fill="#0078d4" />
             <rect x="8.5" y="1" width="6.5" height="6.5" rx="1" fill="#2a9cff" />
@@ -1646,6 +1788,7 @@ export default function InventoryManagementSystem() {
         </header>
 
         <nav className="w11-side" aria-label="Sections">
+          <span className="side-pill" aria-hidden="true" style={{ transform: `translate3d(0, ${Math.max(0, TABS.findIndex((t) => t.id === tab)) * 42}px, 0)` }} />
           {TABS.map((t) => (
             <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined} className="w11-navitem">
               <Icon name={t.icon} className="h-[18px] w-[18px] shrink-0" />
@@ -1655,7 +1798,7 @@ export default function InventoryManagementSystem() {
           ))}
         </nav>
 
-        <main className="w11-sheet">
+        <main ref={mainRef} className="w11-sheet">
           <div className="mx-auto max-w-3xl">
             <div className="space-y-5">
               {isDemo && products.length > 0 && tab !== 'home' && (
@@ -1683,14 +1826,14 @@ export default function InventoryManagementSystem() {
       </div>
 
       <nav className="w11-bottomnav fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Sections">
+        <span className="tab-slider" aria-hidden="true" style={{ transform: `translate3d(${Math.max(0, TABS.findIndex((t) => t.id === tab)) * 100}%, 0, 0)` }}><span /></span>
         {TABS.map((t) => {
           const on = tab === t.id;
           return (
             <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={on ? 'page' : undefined}
               className={`relative flex min-h-[60px] flex-col items-center justify-center gap-0.5 text-xs ${on ? 'font-semibold text-link' : 'text-slate-600'}`}>
-              <span className={`flex h-8 w-14 items-center justify-center`}><Icon name={t.icon} /></span>
+              <span className="tab-icon flex h-8 w-14 items-center justify-center"><Icon name={t.icon} /></span>
               {t.label}
-              {on && <span className="absolute bottom-1 h-[3px] w-4 rounded-full bg-link" />}
               {t.id === 'home' && attention.length > 0 && (
                 <span className="absolute left-[calc(50%+14px)] top-1.5 text-[11px] font-semibold leading-none tabular-nums text-red-700" aria-label={`${attention.length} need attention`}>{attention.length}</span>
               )}
@@ -1699,13 +1842,23 @@ export default function InventoryManagementSystem() {
         })}
       </nav>
 
+      <div role="status" aria-live="polite" className="toast" data-show={toast?.show ? 'true' : 'false'}>
+        {toast && (
+          <>
+            <Icon name={toast.kind === 'error' ? 'alert' : 'check'} className={`h-5 w-5 shrink-0 ${toast.kind === 'error' ? 'text-red-600' : 'text-emerald-700'}`} />
+            <span className="min-w-0">{toast.msg}</span>
+          </>
+        )}
+      </div>
+
       {detailId && renderDetail()}
       {showGuide && renderGuide()}
 
       {writeOff && woProduct && (
-        <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>
-          <form role="dialog" aria-modal="true" aria-labelledby="wo-title" onSubmit={confirmWriteOff}
-            className="w-full max-w-md rounded-t-lg bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-lg sm:pb-5">
+        <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>
+          <form ref={woDrag.ref} role="dialog" aria-modal="true" aria-labelledby="wo-title" onSubmit={confirmWriteOff}
+            className="sheet w-full max-w-md rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+            <Grabber handle={woDrag.handle} />
             <h2 id="wo-title" className="text-xl font-semibold">Write off {woProduct.name}</h2>
             <p className="mt-1 text-sm text-slate-600">For broken, expired or spoiled stock. It leaves the count and its cost goes into the money records as a loss.</p>
             <div className="mt-4 grid gap-4">

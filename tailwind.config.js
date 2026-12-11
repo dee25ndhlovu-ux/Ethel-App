@@ -1,6 +1,8 @@
 /** @type {import('tailwindcss').Config} */
 // Colours: Windows 11 dark theme over the mountain photo. Text is light; status colours are their light cuts.
 export default {
+  // Hover styles only where a mouse can hover, so taps never leave a stuck hover (mobile-native).
+  future: { hoverOnlyWhenSupported: true },
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {

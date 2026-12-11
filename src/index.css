@@ -9,8 +9,12 @@
   --link: #8fd3ff;
   --stroke: rgba(255, 255, 255, 0.09);
   --stroke-strong: rgba(255, 255, 255, 0.5);
+  /* Motion tokens (animate skill): strong ease-out for UI, ease-in-out for on-screen moves, iOS drawer curve. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
-html { background: #011957; min-height: 100%; }
+html { background: #011957; min-height: 100%; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
 body { font-size: 16px; line-height: 1.5; font-feature-settings: 'tnum' 0; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3 { text-wrap: balance; }
 p { text-wrap: pretty; }
@@ -22,9 +26,16 @@ input, textarea { caret-color: #4cc2ff; }
 
 @layer components {
   /* The mountain photo sits behind the whole site. */
+  /* Outer layer drifts with the scroll (parallax); it runs 20vh taller so the drift never shows an edge.
+     Inner layer settles from a slow zoom when the app opens. */
   .app-photo {
-    position: fixed; inset: 0; z-index: -2; pointer-events: none;
+    position: fixed; inset: 0 0 -20vh 0; z-index: -2; pointer-events: none; overflow: hidden;
+    background: #011957; will-change: transform;
+  }
+  .app-photo-img {
+    position: absolute; inset: 0;
     background: #011957 url('/mountain.jpg') center 30% / cover no-repeat;
+    animation: photo-settle 2.4s var(--ease-out) both;
   }
   /* A light veil over the photo for the greeting; a deeper night scrim once there is text to read.
      The photo stays visible everywhere. */
@@ -36,7 +47,7 @@ input, textarea { caret-color: #4cc2ff; }
     position: fixed; inset: 0; z-index: -1; pointer-events: none;
     background: rgba(2, 14, 46, 0.66); transition: opacity .15s linear;
   }
-  .w11-win { min-height: 100vh; display: flex; flex-direction: column; }
+  .w11-win { min-height: 100dvh; display: flex; flex-direction: column; }
   /* Home's first screen: the greeting over the mountain. */
   .home-hero {
     min-height: calc(100svh - 48px - 60px - 40px);
@@ -45,8 +56,14 @@ input, textarea { caret-color: #4cc2ff; }
   }
   .w11-tbar {
     position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px;
-    height: 48px; padding: 0 8px 0 16px;
-    background: rgba(2, 14, 46, 0.8);
+    height: 48px; padding: 0 8px 0 16px; padding-top: env(safe-area-inset-top); box-sizing: content-box;
+    background: rgba(2, 14, 46, 0);
+    transition: background-color 240ms var(--ease-out);
+  }
+  /* Apple-style material: clear over the photo, frosted night once content slides underneath. */
+  .w11-tbar[data-scrolled='true'] {
+    background: rgba(2, 14, 46, 0.74);
+    backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
   }
   .w11-side { display: none; }
   .w11-sheet {
@@ -69,12 +86,19 @@ input, textarea { caret-color: #4cc2ff; }
   }
   .w11-navitem {
     position: relative; display: flex; align-items: center; gap: 14px; min-height: 40px; padding: 0 12px;
-    border-radius: 5px; font-size: 14px; color: #e3e9f3; text-align: left; transition: background-color .1s;
+    border-radius: 5px; font-size: 14px; color: #e3e9f3; text-align: left; z-index: 1;
+    transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out);
   }
-  .w11-navitem:hover { background: rgba(255, 255, 255, 0.08); }
-  .w11-navitem[aria-current='page'] { background: rgba(255, 255, 255, 0.12); color: #fff; font-weight: 600; }
-  .w11-navitem[aria-current='page']::before {
-    content: ''; position: absolute; left: 0; top: 50%; height: 16px; margin-top: -8px; width: 3px; border-radius: 2px; background: var(--acc);
+  @media (hover: hover) and (pointer: fine) { .w11-navitem:hover { background: rgba(255, 255, 255, 0.08); } }
+  .w11-navitem[aria-current='page'] { color: #fff; font-weight: 600; }
+  /* One highlight slides between menu items (spatial consistency) instead of jumping. */
+  .side-pill {
+    position: absolute; left: 6px; right: 6px; top: 8px; height: 40px; border-radius: 5px; pointer-events: none;
+    background: rgba(255, 255, 255, 0.12);
+    transition: transform 380ms var(--ease-drawer);
+  }
+  .side-pill::before {
+    content: ''; position: absolute; left: 0; top: 12px; height: 16px; width: 3px; border-radius: 2px; background: var(--acc);
   }
   /* No boxes: sections float straight on the photo. */
   .w11-card { background: transparent; }
@@ -82,26 +106,27 @@ input, textarea { caret-color: #4cc2ff; }
     background: rgba(255, 255, 255, 0.1); color: #fff;
     border: 1px solid var(--stroke);
   }
-  .w11-std:hover { background: rgba(255, 255, 255, 0.16); }
+  @media (hover: hover) and (pointer: fine) { .w11-std:hover { background: rgba(255, 255, 255, 0.16); } }
   .w11-std:active { background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.8); }
   .w11-acc {
     background: var(--acc); color: #001a33; font-weight: 600;
     border: 1px solid transparent;
   }
-  .w11-acc:hover { background: #6bcdff; }
+  @media (hover: hover) and (pointer: fine) { .w11-acc:hover { background: #6bcdff; } }
   .w11-acc:active { background: #3aa9e3; color: rgba(0, 26, 51, 0.8); }
   .w11-input {
     background: rgba(2, 14, 46, 0.45); color: #fff;
     border: 1px solid rgba(255, 255, 255, 0.14); border-bottom-color: rgba(255, 255, 255, 0.6);
     border-radius: 5px; outline: none; transition: border-color .1s;
   }
-  .w11-input:hover { background: rgba(2, 14, 46, 0.55); }
+  @media (hover: hover) and (pointer: fine) { .w11-input:hover { background: rgba(2, 14, 46, 0.55); } }
   .w11-input:focus { background: rgba(2, 14, 46, 0.7); border-bottom: 2px solid var(--acc); }
   .w11-input:focus-visible { outline: none; }
   .w11-input.is-bad { border-bottom: 2px solid #ffab9f; }
   .w11-input::placeholder { color: rgba(255, 255, 255, 0.62); }
   .w11-bottomnav {
-    background: rgba(2, 14, 46, 0.94);
+    background: rgba(2, 14, 46, 0.72);
+    backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
   }
 }
 
@@ -109,3 +134,89 @@ input, textarea { caret-color: #4cc2ff; }
 .bg-night { background: #0a1d4c; }
 /* Figures line up wherever they change. */
 .tabular-nums, [class*='tabular-nums'] { font-variant-numeric: tabular-nums; }
+
+/* ===================== Motion =====================
+   animate skill: transform + opacity only, strong ease-out, under 300ms for UI,
+   longer only for the one-time greeting. apple-design: press on pointer-down,
+   sheets from the bottom, sliding indicators. mobile-native: no tap flash,
+   no stuck hover, instant taps. */
+
+button, a, [role='button'], label { touch-action: manipulation; }
+button, [role='button'], .w11-navitem { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* Press: every button gives way under the finger the moment it lands. */
+button:not(:disabled) { transition-property: transform, background-color, color, opacity; transition-duration: 160ms; transition-timing-function: var(--ease-out); }
+button:not(:disabled):active { transform: scale(0.97); }
+.sell-row:not(:disabled):active { transform: scale(0.985); opacity: 0.7; }
+.tab-icon { transition: transform 160ms var(--ease-out); }
+.w11-bottomnav button:active { transform: none; }
+.w11-bottomnav button:active .tab-icon { transform: scale(0.86); }
+
+/* The photo settles from a slow zoom when the app opens. */
+@keyframes photo-settle { from { transform: scale(1.14); opacity: 0.4; } to { transform: scale(1.04); opacity: 1; } }
+
+/* The greeting rises in, line by line. */
+@keyframes rise { from { opacity: 0; transform: translate3d(0, 28px, 0); } to { opacity: 1; transform: none; } }
+.rise { animation: rise 900ms var(--ease-out) both; }
+
+/* "See your summary" nudges downward, pointing where to go. */
+@keyframes nudge { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, 5px, 0); } }
+.hint-nudge { animation: nudge 1.8s var(--ease-in-out) 1.6s infinite; }
+
+/* Home sections rise into view once, as they scroll in. */
+.reveal-on .home-page [data-reveal] { opacity: 0; transform: translate3d(0, 24px, 0); }
+.reveal-on .home-page [data-reveal].is-in {
+  opacity: 1; transform: none;
+  transition: opacity 700ms var(--ease-out), transform 700ms var(--ease-out);
+}
+.reveal-on .home-page [data-reveal].is-in:active { transform: scale(0.985); transition-delay: 0ms !important; transition-duration: 160ms; }
+
+/* Phone menu: one bar slides under the chosen tab. */
+.tab-slider {
+  position: absolute; left: 0; bottom: calc(4px + env(safe-area-inset-bottom)); width: 25%; height: 3px;
+  display: flex; justify-content: center; pointer-events: none;
+  transition: transform 380ms var(--ease-drawer);
+}
+.tab-slider > span { width: 18px; height: 3px; border-radius: 3px; background: var(--link); }
+
+/* Sheets slide up from the bottom on a phone (iOS drawer curve), and grow in from 96% on a computer. */
+@keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sheet-up { from { transform: translate3d(0, 100%, 0); } to { transform: none; } }
+@keyframes sheet-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+.sheet-backdrop { animation: backdrop-in 280ms var(--ease-out) both; }
+.sheet { animation: sheet-up 480ms var(--ease-drawer) both; overscroll-behavior: contain; }
+.sheet-grab { touch-action: none; }
+@media (min-width: 640px) { .sheet { animation: sheet-pop 260ms var(--ease-out) both; } }
+
+/* Note after a sale on Home: rises from the bottom, leaves the same way (transitions, so a second sale retargets). */
+.toast {
+  position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 45;
+  display: flex; align-items: center; gap: 10px; max-width: min(92vw, 480px); padding: 12px 18px;
+  border-radius: 20px; color: #fff; font-size: 15px; line-height: 1.35; text-align: left;
+  background: rgba(10, 29, 76, 0.86);
+  backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  opacity: 0; transform: translate3d(-50%, 140%, 0); pointer-events: none;
+  transition: opacity 400ms ease, transform 400ms ease;
+}
+.toast[data-show='true'] { opacity: 1; transform: translate3d(-50%, 0, 0); }
+@media (min-width: 768px) { .toast { bottom: 28px; margin-left: 116px; } }
+
+/* Scan and sale confirmation: a soft glow at the screen's edge instead of a thick border. */
+.glow-green { box-shadow: inset 0 0 0 3px rgba(108, 203, 95, 0.9), inset 0 0 90px rgba(108, 203, 95, 0.35); }
+.glow-blue { box-shadow: inset 0 0 0 3px rgba(76, 194, 255, 0.9), inset 0 0 90px rgba(76, 194, 255, 0.35); }
+.glow-red { box-shadow: inset 0 0 0 3px rgba(255, 158, 148, 0.9), inset 0 0 90px rgba(255, 158, 148, 0.35); }
+
+/* Reduced motion: keep fades that explain, drop travel, zoom, parallax and loops. */
+@media (prefers-reduced-motion: reduce) {
+  .app-photo-img { animation: none; }
+  .rise { animation: backdrop-in 300ms ease both; }
+  .hint-nudge { animation: none; }
+  .sheet, .sheet-pop { animation: backdrop-in 200ms ease both; }
+  .side-pill, .tab-slider { transition-duration: 0.01ms; }
+  .toast { transform: translate3d(-50%, 0, 0); transition: opacity 200ms ease; }
+  button:not(:disabled):active, .sell-row:not(:disabled):active { transform: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .w11-tbar[data-scrolled='true'], .w11-bottomnav, .toast { background: #0a1d4c; backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
