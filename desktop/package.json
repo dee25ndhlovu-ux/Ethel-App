@@ -1,0 +1,45 @@
+{
+  "name": "octavious-desktop",
+  "productName": "Octavious",
+  "version": "1.0.0",
+  "description": "Octavious: shop stock, deliveries and till.",
+  "author": "Octavious",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "build:web": "cd .. && VITE_DESKTOP=1 npx vite build --outDir desktop/web --emptyOutDir",
+    "start": "npm run build:web && electron .",
+    "dist": "npm run build:web && electron-builder --win dir --x64 -c.win.signAndEditExecutable=false && node scripts/brand-exe.mjs && makensis -V2 -DVERSION=$npm_package_version installer.nsi"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
+    "resedit": "^3.1.1"
+  },
+  "build": {
+    "appId": "com.octavious.till",
+    "productName": "Octavious",
+    "copyright": "Octavious",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "web/**/*",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false
+    }
+  }
+}

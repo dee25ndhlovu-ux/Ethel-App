@@ -16,7 +16,7 @@ createRoot(document.getElementById('root')).render(
 );
 
 // The offline worker: once installed, Octavious opens and works with no internet.
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+if ('serviceWorker' in navigator && import.meta.env.PROD && !import.meta.env.VITE_DESKTOP) { // the Windows program carries its own files
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   });
