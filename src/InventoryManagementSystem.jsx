@@ -1,4 +1,8 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
+import {
+  api, ApiError, loadSession, saveSession, forgetSync, hasSyncedBefore, diffToOps, applyOps,
+  loadOutbox, saveOutbox, loadCursor, loadServerCopy, mergeServerChanges, saveServerCopy,
+} from './sync.js';
 
 /* =====================================================================
    OCTAVIOUS · STOCK, DELIVERIES & TILL (single-file prototype)
@@ -323,6 +327,7 @@ const ICONS = {
   close: 'M6 6l12 12M18 6L6 18',
   undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
   help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17v.01',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0',
 };
 
 function Icon({ name, className = 'h-5 w-5' }) {
@@ -578,6 +583,251 @@ function CameraScanner({ onCode, products, onClose }) {
 }
 
 /* =====================================================================
+   LOGIN, PEOPLE, MY ACCOUNT
+   ===================================================================== */
+
+const Logo = ({ className = 'h-4 w-4' }) => (
+  <svg viewBox="0 0 16 16" className={`${className} shrink-0`} aria-hidden="true">
+    <rect x="1" y="1" width="6.5" height="6.5" rx="1" fill="#0078d4" />
+    <rect x="8.5" y="1" width="6.5" height="6.5" rx="1" fill="#2a9cff" />
+    <rect x="1" y="8.5" width="6.5" height="6.5" rx="1" fill="#2a9cff" />
+    <rect x="8.5" y="8.5" width="6.5" height="6.5" rx="1" fill="#0050a8" />
+  </svg>
+);
+
+function LoginScreen({ onSignedIn }) {
+  const [mode, setMode] = useState('checking'); // checking | login | setup | unreachable
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
+
+  const check = useCallback(async () => {
+    setMode('checking'); setError('');
+    const slowTimer = setTimeout(() => setSlow(true), 3500);
+    try {
+      const h = await api('/api/health');
+      setMode(h.ready ? 'login' : 'setup');
+    } catch {
+      setMode('unreachable');
+    } finally {
+      clearTimeout(slowTimer); setSlow(false);
+    }
+  }, []);
+  useEffect(() => { check(); }, [check]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (mode === 'setup' && password !== again) { setError('The two passwords are not the same.'); return; }
+    setBusy(true);
+    const slowTimer = setTimeout(() => setSlow(true), 3500);
+    try {
+      const res = await api(mode === 'setup' ? '/api/setup' : '/api/login', { method: 'POST', body: { username: username.trim(), password } });
+      onSignedIn(res, { setup: mode === 'setup' });
+    } catch (err) {
+      setError(err.message);
+      if (err.status === 409) setMode('login');
+    } finally {
+      clearTimeout(slowTimer); setSlow(false); setBusy(false);
+    }
+  };
+
+  return (
+    <div className="relative isolate min-h-[100dvh] text-slate-900 antialiased">
+      <div className="app-photo" aria-hidden="true"><div className="app-photo-img" /></div><div className="app-veil" aria-hidden="true" />
+      <main className="mx-auto flex min-h-[100dvh] max-w-sm flex-col justify-center px-6 py-12">
+        <div className="flex items-center gap-2.5">
+          <Logo className="h-7 w-7" />
+          <span className="text-2xl font-bold">Octavious</span>
+        </div>
+
+        {mode === 'checking' && (
+          <p className="mt-10 text-slate-600" role="status">{slow ? 'Waking up the shop server. The first time each day this can take up to a minute.' : 'Connecting to the shop…'}</p>
+        )}
+
+        {mode === 'unreachable' && (
+          <div className="mt-10" role="alert">
+            <h1 className="font-display text-[32px] font-semibold leading-tight">No connection</h1>
+            <p className="mt-2 text-slate-600">Octavious needs the internet the first time you log in on a device. After that it keeps working offline.</p>
+            <button type="button" onClick={check} className={`${btn.base} ${btn.primary} mt-6 w-full text-base`}>Try again</button>
+          </div>
+        )}
+
+        {(mode === 'login' || mode === 'setup') && (
+          <form onSubmit={submit} className="mt-10" noValidate>
+            <h1 className="font-display text-[32px] font-semibold leading-tight">{mode === 'setup' ? 'Set up your shop' : 'Log in'}</h1>
+            <p className="mt-2 text-slate-600">{mode === 'setup'
+              ? 'You are the first one here, so you become the owner. You can add your staff after this.'
+              : 'Use the username and password the shop owner gave you.'}</p>
+            <div className="mt-6 grid gap-5">
+              <Field label="Username" htmlFor="login-user">
+                <input id="login-user" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username"
+                  autoCapitalize="none" autoCorrect="off" spellCheck={false} className={inputCls(false)} required />
+              </Field>
+              <Field label="Password" htmlFor="login-pass" hint={mode === 'setup' ? 'At least 6 characters.' : undefined}>
+                <input id="login-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={mode === 'setup' ? 'new-password' : 'current-password'} className={inputCls(false)} required />
+              </Field>
+              {mode === 'setup' && (
+                <Field label="Password again" htmlFor="login-again">
+                  <input id="login-again" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" className={inputCls(false)} required />
+                </Field>
+              )}
+            </div>
+            <p className="mt-4 min-h-[24px] text-sm text-red-700" role="alert">{error || (busy && slow ? 'Waking up the shop server, nearly there…' : '')}</p>
+            <button type="submit" disabled={busy || !username.trim() || !password} className={`${btn.base} ${btn.primary} mt-2 w-full text-base`}>
+              {busy ? 'One moment…' : mode === 'setup' ? 'Create the shop' : 'Log in'}
+            </button>
+          </form>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function PeoplePanel({ token, me }) {
+  const [people, setPeople] = useState(null);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({ username: '', password: '', role: 'staff' });
+  const [note, setNote] = useState('');
+  const [resetFor, setResetFor] = useState(null);
+  const [newPass, setNewPass] = useState('');
+
+  const load = useCallback(async () => {
+    try { setPeople((await api('/api/users', { token })).users); setError(''); } catch (err) { setError(err.message); }
+  }, [token]);
+  useEffect(() => { load(); }, [load]);
+
+  const add = async (e) => {
+    e.preventDefault(); setNote(''); setError('');
+    try {
+      const { user } = await api('/api/users', { method: 'POST', token, body: form });
+      setNote(`${user.username} can now log in with the password you chose. Tell them in person.`);
+      setForm({ username: '', password: '', role: 'staff' });
+      load();
+    } catch (err) { setError(err.message); }
+  };
+  const setActive = async (u, active) => {
+    setNote(''); setError('');
+    try { await api(`/api/users/${u.id}`, { method: 'PATCH', token, body: { active } }); load(); } catch (err) { setError(err.message); }
+  };
+  const resetPassword = async (e) => {
+    e.preventDefault(); setNote(''); setError('');
+    try {
+      await api(`/api/users/${resetFor.id}`, { method: 'PATCH', token, body: { password: newPass } });
+      setNote(`${resetFor.username}'s new password is set.`);
+      setResetFor(null); setNewPass('');
+    } catch (err) { setError(err.message); }
+  };
+
+  return (
+    <section aria-labelledby="people-title" className="pt-6">
+      <h2 id="people-title" className="font-display text-2xl font-semibold leading-tight">People</h2>
+      <p className="mt-1 text-slate-600">Everyone who can log in. Staff can sell and receive stock. Only owners see Accounts and can delete products.</p>
+      {people === null && !error && <p className="mt-4 text-slate-500">Loading…</p>}
+      {people && (
+        <ul className="mt-3">
+          {people.map((u) => (
+            <li key={u.id} className="flex min-h-[56px] flex-wrap items-center gap-x-3 py-2">
+              <span className="min-w-0 flex-1">
+                <span className={`block font-semibold ${u.active ? '' : 'text-slate-500 line-through'}`}>{u.username}{u.id === me.id ? ' (you)' : ''}</span>
+                <span className="block text-sm text-slate-500">{u.role === 'owner' ? 'Owner' : 'Staff'}{u.active ? '' : ', cannot log in'}</span>
+              </span>
+              {u.id !== me.id && (
+                <span className="-mr-2 flex">
+                  <button type="button" onClick={() => { setResetFor(u); setNewPass(''); }} className={`${btn.base} ${btn.text}`}>New password</button>
+                  <button type="button" onClick={() => setActive(u, !u.active)} className={`${btn.base} ${btn.text}`}>{u.active ? 'Remove access' : 'Give access'}</button>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {resetFor && (
+        <form onSubmit={resetPassword} className="mt-3 flex flex-wrap items-end gap-3">
+          <div className="min-w-[12rem] flex-1">
+            <Field label={`New password for ${resetFor.username}`} htmlFor="people-reset">
+              <input id="people-reset" type="text" value={newPass} onChange={(e) => setNewPass(e.target.value)} autoComplete="off" className={inputCls(false)} />
+            </Field>
+          </div>
+          <button type="submit" className={`${btn.base} ${btn.primary}`}>Save</button>
+          <button type="button" onClick={() => setResetFor(null)} className={`${btn.base} ${btn.text}`}>Cancel</button>
+        </form>
+      )}
+      <form onSubmit={add} className="mt-6 grid gap-4 sm:grid-cols-2" noValidate>
+        <h3 className="font-semibold sm:col-span-2">Add someone</h3>
+        <Field label="Username" htmlFor="people-user">
+          <input id="people-user" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" autoCapitalize="none" className={inputCls(false)} />
+        </Field>
+        <Field label="Password" htmlFor="people-pass" hint="At least 6 characters.">
+          <input id="people-pass" type="text" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="off" className={inputCls(false)} />
+        </Field>
+        <fieldset className="sm:col-span-2">
+          <legend className="mb-1 text-sm font-medium text-slate-700">They are</legend>
+          <div className="-ml-2 flex gap-2">
+            {[['staff', 'Staff'], ['owner', 'An owner']].map(([k, t]) => (
+              <button key={k} type="button" aria-pressed={form.role === k} onClick={() => setForm({ ...form, role: k })} className={`${btn.base} ${form.role === k ? btn.textOn : btn.text} text-base`}>{t}</button>
+            ))}
+          </div>
+        </fieldset>
+        <div className="sm:col-span-2">
+          <button type="submit" disabled={!form.username.trim() || form.password.length < 6} className={`${btn.base} ${btn.primary}`}>Add {form.role === 'owner' ? 'owner' : 'staff member'}</button>
+        </div>
+      </form>
+      <p className="mt-3 min-h-[24px] text-sm" role="status">
+        {error ? <span className="text-red-700">{error}</span> : <span className="text-emerald-700">{note}</span>}
+      </p>
+    </section>
+  );
+}
+
+function AccountSheet({ me, token, sync, onClose, onLogOut }) {
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [msg, setMsg] = useState({ kind: '', text: '' });
+  const change = async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/password', { method: 'POST', token, body: { current, password: next } });
+      setMsg({ kind: 'ok', text: 'Your password is changed.' }); setCurrent(''); setNext('');
+    } catch (err) { setMsg({ kind: 'error', text: err.message }); }
+  };
+  const syncLine = sync.waiting > 0
+    ? `${plural(sync.waiting, 'change')} saved on this device, waiting for the internet.`
+    : sync.at ? `Up to date with the other tills, ${clock(sync.at)}.` : 'Connecting to the other tills…';
+  return (
+    <div className="sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="me-title"
+        className="sheet w-full max-w-md rounded-t-3xl bg-night p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 id="me-title" className="text-xl font-semibold">{me.username}</h2>
+            <p className="text-sm text-slate-500">{me.role === 'owner' ? 'Owner' : 'Staff'}</p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-full p-2 text-slate-500 hover:bg-white/10" aria-label="Close"><Icon name="close" /></button>
+        </div>
+        <p className="mt-3 text-sm text-slate-600">{syncLine}</p>
+        <form onSubmit={change} className="mt-6 grid gap-4">
+          <h3 className="font-semibold">Change my password</h3>
+          <Field label="Current password" htmlFor="me-current">
+            <input id="me-current" type="password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" className={inputCls(false)} />
+          </Field>
+          <Field label="New password" htmlFor="me-next" hint="At least 6 characters.">
+            <input id="me-next" type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" className={inputCls(false)} />
+          </Field>
+          <button type="submit" disabled={!current || next.length < 6} className={`${btn.base} ${btn.plain}`}>Change password</button>
+          {msg.text && <p className={`text-sm ${msg.kind === 'error' ? 'text-red-700' : 'text-emerald-700'}`} role="status">{msg.text}</p>}
+        </form>
+        <button type="button" onClick={onLogOut} className={`${btn.base} ${btn.primary} mt-6 w-full text-base`}>Log out</button>
+      </div>
+    </div>
+  );
+}
+
+/* =====================================================================
    MAIN COMPONENT
    ===================================================================== */
 
@@ -693,6 +943,20 @@ export default function InventoryManagementSystem() {
   const [transactions, setTransactions] = useState(() => loadJSON(KEYS.tx, []));
   const [activity, setActivity] = useState(() => loadJSON(KEYS.log, []));
 
+  /* --- who is logged in, and sharing the records with the other tills --- */
+  const [session, setSession] = useState(loadSession);
+  const me = session?.user || null;
+  const isOwner = me?.role === 'owner';
+  const [sync, setSync] = useState({ waiting: loadOutbox().length, online: true, busy: false, at: null });
+  // What the server already has (or has been sent): changes since then become messages.
+  const baseRef = useRef({ products, transactions });
+  const runningRef = useRef(false);
+  const againRef = useRef(false);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  // Examples are only offered once the server has confirmed the shop really has no products.
+  const shopEmpty = products.length === 0 && sync.at !== null;
+
   /* --- interface state --- */
   const [tab, setTab] = useState('home');
   const [period, setPeriod] = useState('all');
@@ -714,6 +978,7 @@ export default function InventoryManagementSystem() {
   const [lowOnly, setLowOnly] = useState(false);
   const [armed, setArmed] = useState(null); // two-tap confirmation key
   const [detailId, setDetailId] = useState(null); // product sheet with the full numbers
+  const [userSheet, setUserSheet] = useState(false);
   const [showGuide, setShowGuide] = useState(() => !loadJSON(KEYS.welcomed, false));
   // Installing Octavious as an app: Chrome and Edge offer a prompt; iPhone and iPad use Share, Add to Home Screen.
   const [installPrompt, setInstallPrompt] = useState(null);
@@ -747,8 +1012,17 @@ export default function InventoryManagementSystem() {
     const onStorage = (e) => {
       if (!e.newValue) return;
       try {
-        if (e.key === KEYS.products) setProducts(JSON.parse(e.newValue).map(normalizeProduct));
-        if (e.key === KEYS.tx) setTransactions(JSON.parse(e.newValue));
+        // Another window on this device changed the records; it has already queued them for the server.
+        if (e.key === KEYS.products) {
+          const next = JSON.parse(e.newValue).map(normalizeProduct);
+          baseRef.current = { ...baseRef.current, products: next };
+          setProducts(next);
+        }
+        if (e.key === KEYS.tx) {
+          const next = JSON.parse(e.newValue);
+          baseRef.current = { ...baseRef.current, transactions: next };
+          setTransactions(next);
+        }
       } catch {
         /* ignore malformed data from elsewhere */
       }
@@ -756,6 +1030,123 @@ export default function InventoryManagementSystem() {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
+
+
+  /* --- sync: send this till's changes, fetch everyone else's --- */
+  // Every change on this till becomes a message in the outbox.
+  useEffect(() => {
+    if (!session) return;
+    const ops = diffToOps(baseRef.current, { products, transactions });
+    baseRef.current = { products, transactions };
+    if (!ops.length) return;
+    const outbox = [...loadOutbox(), ...ops];
+    saveOutbox(outbox);
+    setSync((s) => ({ ...s, waiting: outbox.length }));
+    const t = window.setTimeout(() => runSync(), 250);
+    return () => window.clearTimeout(t);
+  }, [products, transactions, session]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const runSync = useCallback(async () => {
+    const sess = sessionRef.current;
+    if (!sess) return;
+    if (runningRef.current) { againRef.current = true; return; }
+    runningRef.current = true;
+    setSync((s) => ({ ...s, busy: true }));
+    try {
+      do {
+        againRef.current = false;
+        // 1. Send what is waiting, oldest first.
+        let outbox = loadOutbox();
+        while (outbox.length) {
+          const batch = outbox.slice(0, 300);
+          const res = await api('/api/ops', { method: 'POST', body: { ops: batch }, token: sess.token });
+          const done = new Set([...res.applied, ...res.refused.map((r) => r.op_id)]);
+          outbox = loadOutbox().filter((op) => !done.has(op.op_id)); // re-read: more may have been added meanwhile
+          saveOutbox(outbox);
+          if (res.refused.length) {
+            log('error', res.refused[0].reason, 'Server');
+          }
+          if (!res.applied.length && !res.refused.length) break;
+        }
+        // 2. Fetch what changed elsewhere.
+        let copy = loadServerCopy(); let cursor = loadCursor(); let more = true;
+        while (more) {
+          const ch = await api(`/api/sync?since=${cursor}`, { token: sess.token });
+          copy = mergeServerChanges(copy, ch);
+          cursor = ch.cursor; more = ch.more;
+        }
+        saveServerCopy(copy, cursor);
+        // 3. Show the server's records plus anything still waiting to be sent.
+        const pending = loadOutbox();
+        const view = applyOps(copy, pending);
+        const next = { products: view.products.map(normalizeProduct), transactions: view.transactions };
+        baseRef.current = next;
+        setProducts(next.products);
+        setTransactions(next.transactions);
+        setSync({ waiting: pending.length, online: true, busy: false, at: Date.now() });
+      } while (againRef.current);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        saveSession(null);
+        setSession(null);
+      }
+      setSync((s) => ({ ...s, online: !(err instanceof ApiError && err.status === 0), busy: false, waiting: loadOutbox().length }));
+    } finally {
+      runningRef.current = false;
+    }
+  }, []);
+
+  // Keep fetching while the till is open: every 8 seconds, and straight away when the internet comes back.
+  useEffect(() => {
+    if (!session) return undefined;
+    runSync();
+    const tick = window.setInterval(() => { if (document.visibilityState === 'visible') runSync(); }, 8000);
+    const wake = () => runSync();
+    window.addEventListener('online', wake);
+    window.addEventListener('focus', wake);
+    document.addEventListener('visibilitychange', wake);
+    return () => {
+      window.clearInterval(tick);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('focus', wake);
+      document.removeEventListener('visibilitychange', wake);
+    };
+  }, [session, runSync]);
+
+  // Logging in. The owner who sets up the shop brings this device's records along;
+  // every other first login on a device starts from the shop's records on the server.
+  const signedIn = (result, { setup }) => {
+    const sess = { token: result.token, user: result.user };
+    const sameShopBefore = hasSyncedBefore();
+    if (setup || !sameShopBefore) {
+      forgetSync();
+      if (setup) {
+        baseRef.current = { products: [], transactions: [] }; // everything here gets uploaded
+      } else {
+        baseRef.current = { products: [], transactions: [] };
+        setProducts([]);
+        setTransactions([]);
+        setIsDemo(false);
+      }
+    } else {
+      baseRef.current = { products, transactions };
+    }
+    setUndoStack([]);
+    saveSession(sess);
+    setSession(sess);
+    setShowGuide(!loadJSON(KEYS.welcomed, false)); // first time on this device: the short guide
+    setTab('home');
+  };
+
+  const logOut = async () => {
+    const sess = sessionRef.current;
+    setUserSheet(false);
+    if (loadOutbox().length) await runSync();
+    if (sess) api('/api/logout', { method: 'POST', token: sess.token, timeout: 8000 }).catch(() => {});
+    saveSession(null);
+    setSession(null);
+    setUndoStack([]);
+  };
 
   useScannerAutofocus(scannerRef, !writeOff && !detailId && !showGuide);
 
@@ -1070,20 +1461,40 @@ export default function InventoryManagementSystem() {
   };
 
   const mkTx = (type, p, qty, extra = {}) => ({
-    id: newId('tx'), t: Date.now(), type, product_id: p.id, name: p.name, qty, revenue: 0, cost: 0, note: '', ...extra,
+    id: newId('tx'), t: Date.now(), type, product_id: p.id, name: p.name, qty, revenue: 0, cost: 0, note: '', by: me?.username || '', ...extra,
   });
 
   const commit = (label, nextProducts, newTx = []) => {
-    setUndoStack((s) => [{ label, products, transactions }, ...s].slice(0, 25));
+    setUndoStack((s) => [{ label, before: products, after: nextProducts, txIds: newTx.map((t) => t.id) }, ...s].slice(0, 25));
     setProducts(nextProducts);
     if (newTx.length) setTransactions((prev) => [...newTx, ...prev]);
   };
 
+  // Undo takes back only what that one action did, so sales made meanwhile on other tills stay.
   const undo = () => {
     const [last, ...rest] = undoStack;
     if (!last) return;
-    setProducts(last.products);
-    setTransactions(last.transactions);
+    const before = new Map(last.before.map((p) => [p.id, p]));
+    const after = new Map(last.after.map((p) => [p.id, p]));
+    setProducts((cur) => {
+      let next = cur
+        .filter((p) => !(after.has(p.id) && !before.has(p.id))) // products that action added
+        .map((p) => {
+          const b = before.get(p.id); const a = after.get(p.id);
+          if (!b || !a) return p;
+          return {
+            ...p, ...b,
+            shelf_stock: p.shelf_stock + (b.shelf_stock - a.shelf_stock),
+            storeroom_stock: p.storeroom_stock + (b.storeroom_stock - a.storeroom_stock),
+          };
+        });
+      const have = new Set(next.map((p) => p.id));
+      const removed = last.before.filter((p) => !after.has(p.id) && !have.has(p.id)); // products that action deleted
+      if (removed.length) next = [...next, ...removed];
+      return next;
+    });
+    const drop = new Set(last.txIds);
+    setTransactions((cur) => cur.filter((t) => !drop.has(t.id)));
     setUndoStack(rest);
     setPendingLinkId(null);
     log('info', `Undid ${last.label}.`);
@@ -1461,19 +1872,21 @@ export default function InventoryManagementSystem() {
     );
   };
 
-  const renderEmptyShop = () => (
+  const renderEmptyShop = () => (!shopEmpty ? (
+    <p className="py-6 text-center text-slate-600" role="status">{sync.online ? 'Getting the shop\u2019s records…' : 'No internet yet. The shop\u2019s records appear here as soon as this device connects.'}</p>
+  ) : (
     <section className="py-6 text-center">
       <p className="text-lg font-semibold">Your shop is empty</p>
       <p className="mx-auto mt-1 max-w-md text-slate-600">Start by adding the stock you have. Or try it first with example products. You can clear them later.</p>
       <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
         <button type="button" onClick={() => { setTab('delivery'); openDraft(''); }} className={`${btn.base} ${btn.primary}`}>Enter my first product</button>
-        <button type="button" onClick={loadSample} className={`${btn.base} ${btn.plain}`}>Try with examples</button>
+        {isOwner && shopEmpty && <button type="button" onClick={loadSample} className={`${btn.base} ${btn.plain}`}>Try with examples</button>}
       </div>
     </section>
-  );
+  ));
 
   const renderHome = () => {
-    const name = userName.trim();
+    const name = me?.username || '';
     const dateText = new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
     const ok = attention.length === 0;
     const sold = today.items > 0
@@ -1643,16 +2056,13 @@ export default function InventoryManagementSystem() {
       ['till', 'When you sell', 'Go to Sell and scan the item, or tap its button. One comes off your stock.'],
       ['home', 'Every day', 'Home tells you if everything looks good, or what needs your attention.'],
     ];
-    const fresh = products.length === 0;
+    const fresh = shopEmpty && isOwner;
     return (
       <div className="sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4">
         <div role="dialog" aria-modal="true" aria-labelledby="guide-title"
           className="sheet max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-night p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
           <h2 id="guide-title" className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">Welcome to Octavious</h2>
           <p className="mt-2 text-slate-600">It keeps count of everything in your shop, so you always know what you have, what sold, and what to reorder.</p>
-          <label htmlFor="guide-name" className="mt-5 block text-sm font-medium text-slate-700">What should we call you?</label>
-          <input id="guide-name" value={userName} onChange={(e) => setUserName(e.target.value)} placeholder="Your first name" autoComplete="given-name"
-            className="w11-input mt-1 h-12 w-full px-4 text-base" />
           <ol className="mt-5 space-y-4">
             {steps.map(([icon, title, text], i) => (
               <li key={title} className="flex gap-4">
@@ -1970,7 +2380,7 @@ export default function InventoryManagementSystem() {
             {row('On the shelf', p.shelf_stock)}
             {row('In the storeroom', describeBack(p))}
             {row('Sells for', fmt(p.unit_selling_price))}
-            {row('Costs you', `${fmt(unitCost(p))} each`)}
+            {isOwner && row('Costs you', `${fmt(unitCost(p))} each`)}
             {row('Added', <time dateTime={new Date(p.created_at).toISOString()} title={exactWhen(p.created_at)}>{when(p.created_at)}</time>)}
             {[['DELIVERY', 'Last box received'], ['MOVE', 'Last put on the shelf'], ['SALE', 'Last sold'], ['LOSS', 'Last written off']].map(([k, label]) => (
               lastAt[p.id]?.[k] ? <React.Fragment key={k}>{row(label, <time dateTime={new Date(lastAt[p.id][k]).toISOString()} title={exactWhen(lastAt[p.id][k])}>{when(lastAt[p.id][k])}</time>)}</React.Fragment> : null
@@ -2008,7 +2418,7 @@ export default function InventoryManagementSystem() {
                     <li key={t.id} className="flex items-baseline gap-3 py-2">
                       <time dateTime={new Date(t.t).toISOString()} title={exactWhen(t.t)} className="w-40 shrink-0 tabular-nums text-slate-500">{when(t.t)}</time>
                       <span className="min-w-0 flex-1">{txText(t, false)}</span>
-                      <span className="shrink-0 tabular-nums text-slate-500">{t.type === 'SALE' ? `+${fmt(t.revenue)}` : t.type === 'LOSS' ? `−${fmt(t.cost)}` : t.type === 'DELIVERY' && t.cost ? `−${fmt(t.cost)}` : ''}</span>
+                      <span className="shrink-0 tabular-nums text-slate-500">{t.type === 'SALE' ? `+${fmt(t.revenue)}` : !isOwner ? '' : t.type === 'LOSS' ? `−${fmt(t.cost)}` : t.type === 'DELIVERY' && t.cost ? `−${fmt(t.cost)}` : ''}</span>
                     </li>
                   ))}
                 </ol>
@@ -2019,12 +2429,12 @@ export default function InventoryManagementSystem() {
             <button type="button" disabled={p.storeroom_stock < 1} onClick={() => { setDetailId(null); openBox(p); }} className={`${btn.base} ${btn.primary}`}>
               {p.storeroom_stock < 1 ? 'Nothing in the storeroom' : p.units_per_box > 1 ? 'Open a box onto the shelf' : 'Move one to the shelf'}
             </button>
-            <div className="grid grid-cols-2 gap-2">
+            <div className={`grid gap-2 ${isOwner ? 'grid-cols-2' : ''}`}>
               <button type="button" disabled={p.storeroom_stock + p.shelf_stock < 1} onClick={() => { setDetailId(null); startWriteOff(p); }} className={`${btn.base} ${btn.plain}`}>Write off</button>
-              <button type="button" onClick={() => { if (armed === `del:${p.id}`) setDetailId(null); deleteProduct(p); }}
+              {isOwner && <button type="button" onClick={() => { if (armed === `del:${p.id}`) setDetailId(null); deleteProduct(p); }}
                 className={`${btn.base} ${armed === `del:${p.id}` ? 'bg-[#c42b1c] text-white' : btn.danger}`}>
                 {armed === `del:${p.id}` ? 'Tap to delete' : 'Delete'}
-              </button>
+              </button>}
             </div>
           </div>
         </div>
@@ -2134,16 +2544,20 @@ export default function InventoryManagementSystem() {
             </div>
           </div>
         </details>
+        {isOwner && session && <PeoplePanel token={session.token} me={me} />}
       </>
     );
   };
 
+  const tabs = isOwner ? TABS : TABS.filter((t) => t.id !== 'money');
   const woProduct = writeOff && products.find((p) => p.id === writeOff.id);
   const woQty = writeOff ? Math.max(0, toInt(writeOff.qty, 0)) : 0;
 
   /* =====================================================================
      LAYOUT
      ===================================================================== */
+  if (!session) return <><style>{CSS}</style><LoginScreen onSignedIn={signedIn} /></>;
+
   return (
     <div className="relative isolate min-h-[100dvh] text-slate-900 antialiased [-webkit-tap-highlight-color:transparent]">
       <style>{CSS}</style>
@@ -2165,19 +2579,27 @@ export default function InventoryManagementSystem() {
             <rect x="8.5" y="8.5" width="6.5" height="6.5" rx="1" fill="#0050a8" />
           </svg>
           <p className="text-base font-bold leading-tight">Octavious</p>
+          <span className="ml-auto" />
+          {sync.waiting > 0 && !sync.busy && (
+            <span className="hidden text-sm text-amber-700 sm:inline" role="status">{sync.online ? 'Sending…' : `Offline, ${plural(sync.waiting, 'change')} waiting`}</span>
+          )}
+          {sync.waiting > 0 && !sync.online && <span className="text-sm text-amber-700 sm:hidden" role="status">Offline</span>}
           {!installed && installPrompt && (
-            <button type="button" onClick={installApp} className="ml-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-[5px] px-3 text-sm font-semibold text-link hover:bg-white/10">
+            <button type="button" onClick={installApp} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[5px] px-3 text-sm font-semibold text-link hover:bg-white/10">
               Install app
             </button>
           )}
-          <button type="button" onClick={() => setShowGuide(true)} className={`${!installed && installPrompt ? '' : 'ml-auto '}inline-flex min-h-[40px] items-center gap-1.5 rounded-[5px] px-3 text-sm text-slate-700 hover:bg-white/10`} aria-label="How it works">
+          <button type="button" onClick={() => setShowGuide(true)} className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-[5px] px-3 text-sm text-slate-700 hover:bg-white/10`} aria-label="How it works">
             <Icon name="help" className="h-[18px] w-[18px]" /><span className="hidden sm:inline">How it works</span>
+          </button>
+          <button type="button" onClick={() => setUserSheet(true)} className="inline-flex min-h-[40px] max-w-[9rem] items-center gap-1.5 rounded-[5px] px-3 text-sm font-semibold text-slate-800 hover:bg-white/10" aria-label={`Your account, ${me?.username || ''}`}>
+            <Icon name="user" className="h-[18px] w-[18px]" /><span className="truncate">{me?.username}</span>
           </button>
         </header>
 
         <nav className="w11-side" aria-label="Sections">
-          <span className="side-pill" aria-hidden="true" style={{ transform: `translate3d(0, ${Math.max(0, TABS.findIndex((t) => t.id === tab)) * 42}px, 0)` }} />
-          {TABS.map((t) => (
+          <span className="side-pill" aria-hidden="true" style={{ transform: `translate3d(0, ${Math.max(0, tabs.findIndex((t) => t.id === tab)) * 42}px, 0)` }} />
+          {tabs.map((t) => (
             <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined} className="w11-navitem">
               <Icon name={t.icon} className="h-[18px] w-[18px] shrink-0" />
               <span className="flex-1">{t.label}</span>
@@ -2196,7 +2618,7 @@ export default function InventoryManagementSystem() {
               {tab === 'till' && renderTill()}
               {tab === 'delivery' && renderDelivery()}
               {tab === 'money' && renderMoney()}
-              {isDemo && products.length > 0 && tab !== 'home' && (
+              {isOwner && isDemo && products.length > 0 && tab !== 'home' && (
                 <p className="pt-10 text-sm text-slate-500">
                   These are example products.{' '}
                   <button type="button" onClick={clearExamples} className="font-semibold text-link">Clear them and start with my own</button>
@@ -2207,9 +2629,10 @@ export default function InventoryManagementSystem() {
         </main>
       </div>
 
-      <nav className="w11-bottomnav fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Sections">
-        <span className="tab-slider" aria-hidden="true" style={{ transform: `translate3d(${Math.max(0, TABS.findIndex((t) => t.id === tab)) * 100}%, 0, 0)` }}><span /></span>
-        {TABS.map((t) => {
+      <nav className={`w11-bottomnav fixed inset-x-0 bottom-0 z-30 grid ${tabs.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} pb-[env(safe-area-inset-bottom)] md:hidden`} aria-label="Sections"
+        style={{ '--tabs': tabs.length }}>
+        <span className="tab-slider" aria-hidden="true" style={{ transform: `translate3d(${Math.max(0, tabs.findIndex((t) => t.id === tab)) * 100}%, 0, 0)` }}><span /></span>
+        {tabs.map((t) => {
           const on = tab === t.id;
           return (
             <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={on ? 'page' : undefined}
@@ -2235,6 +2658,9 @@ export default function InventoryManagementSystem() {
 
       {detailId && renderDetail()}
       {showGuide && renderGuide()}
+      {userSheet && me && (
+        <AccountSheet me={me} token={session.token} sync={sync} onClose={() => setUserSheet(false)} onLogOut={logOut} />
+      )}
 
       {writeOff && woProduct && (
         <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>

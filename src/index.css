@@ -174,7 +174,7 @@ button:not(:disabled):active { transform: scale(0.97); }
 
 /* Phone menu: one bar slides under the chosen tab. */
 .tab-slider {
-  position: absolute; left: 0; bottom: calc(4px + env(safe-area-inset-bottom)); width: 25%; height: 3px;
+  position: absolute; left: 0; bottom: calc(4px + env(safe-area-inset-bottom)); width: calc(100% / var(--tabs, 4)); height: 3px;
   display: flex; justify-content: center; pointer-events: none;
   transition: transform 380ms var(--ease-drawer);
 }
