@@ -695,6 +695,25 @@ export default function InventoryManagementSystem() {
   const [armed, setArmed] = useState(null); // two-tap confirmation key
   const [detailId, setDetailId] = useState(null); // product sheet with the full numbers
   const [showGuide, setShowGuide] = useState(() => !loadJSON(KEYS.welcomed, false));
+  // Installing Octavious as an app: Chrome and Edge offer a prompt; iPhone and iPad use Share, Add to Home Screen.
+  const [installPrompt, setInstallPrompt] = useState(null);
+  const [installed, setInstalled] = useState(() => typeof window !== 'undefined'
+    && (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true));
+  const isApple = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent);
+  useEffect(() => {
+    const offer = (e) => { e.preventDefault(); setInstallPrompt(e); };
+    const done = () => { setInstalled(true); setInstallPrompt(null); };
+    window.addEventListener('beforeinstallprompt', offer);
+    window.addEventListener('appinstalled', done);
+    return () => { window.removeEventListener('beforeinstallprompt', offer); window.removeEventListener('appinstalled', done); };
+  }, []);
+  const installApp = async () => {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    const choice = await installPrompt.userChoice.catch(() => null);
+    if (choice?.outcome === 'accepted') setInstalled(true);
+    setInstallPrompt(null);
+  };
   const [isDemo, setIsDemo] = useState(() => loadJSON(KEYS.demo, false) === true);
   const [userName, setUserName] = useState(() => String(loadJSON(KEYS.name, '') || ''));
   const scannerRef = useRef(null);
@@ -1612,6 +1631,13 @@ export default function InventoryManagementSystem() {
             ))}
           </ol>
           <p className="mt-5 text-sm text-slate-600">A USB or Bluetooth barcode scanner works straight away. No scanner? Type the number printed under the barcode.</p>
+          {!installed && (installPrompt ? (
+            <p className="mt-3 text-sm text-slate-600">Put Octavious on this device as an app, so it opens with one tap and works without internet.{' '}
+              <button type="button" onClick={installApp} className="font-semibold text-link">Install app</button>
+            </p>
+          ) : isApple ? (
+            <p className="mt-3 text-sm text-slate-600">To use it as an app on this iPhone or iPad: tap Share, then Add to Home Screen.</p>
+          ) : null)}
           <div className="mt-6 grid gap-2">
             {fresh ? (
               <>
@@ -2079,7 +2105,12 @@ export default function InventoryManagementSystem() {
             <rect x="8.5" y="8.5" width="6.5" height="6.5" rx="1" fill="#0050a8" />
           </svg>
           <p className="text-base font-bold leading-tight">Octavious</p>
-          <button type="button" onClick={() => setShowGuide(true)} className="ml-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-[5px] px-3 text-sm text-slate-700 hover:bg-white/10" aria-label="How it works">
+          {!installed && installPrompt && (
+            <button type="button" onClick={installApp} className="ml-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-[5px] px-3 text-sm font-semibold text-link hover:bg-white/10">
+              Install app
+            </button>
+          )}
+          <button type="button" onClick={() => setShowGuide(true)} className={`${!installed && installPrompt ? '' : 'ml-auto '}inline-flex min-h-[40px] items-center gap-1.5 rounded-[5px] px-3 text-sm text-slate-700 hover:bg-white/10`} aria-label="How it works">
             <Icon name="help" className="h-[18px] w-[18px]" /><span className="hidden sm:inline">How it works</span>
           </button>
         </header>
