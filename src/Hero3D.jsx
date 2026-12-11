@@ -6,7 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 /*
   Four boxes become Octavious.
   The logo is four squares and the app is about boxes of stock, so four real boxes drop in over
-  the mountain, land on springs and lock into the logo, lit by the same sunset as the peak.
+  the bloom, land on springs and lock into the logo, lit by the same blue light.
   They follow the pointer, spin when tapped, and drift apart as Home scrolls to the summary.
 
   Motion: underdamped springs (damping 0.7, ~0.45s response) for the landing, because the boxes
@@ -64,9 +64,9 @@ export default function Hero3D({ className = '' }) {
     camera.position.set(0, 0, 10);
 
     // Sunset key from the right like the light on the peak, cool sky fill from the left.
-    const sun = new THREE.DirectionalLight('#ffa95a', 1.7); sun.position.set(5, 3, 3); scene.add(sun);
+    const sun = new THREE.DirectionalLight('#e3efff', 1.5); sun.position.set(5, 3, 3); scene.add(sun);
     const sky = new THREE.DirectionalLight('#4f8dff', 0.7); sky.position.set(-5, -1, 4); scene.add(sky);
-    const rim = new THREE.DirectionalLight('#ffc27a', 3.2); rim.position.set(3, 4, -6); scene.add(rim); // golden edge, like the peak
+    const rim = new THREE.DirectionalLight('#8fd3ff', 2.6); rim.position.set(3, 4, -6); scene.add(rim); // cool edge, lit by the bloom
     scene.add(new THREE.HemisphereLight('#2a4f9e', '#020c2a', 0.35));
 
     const rig = new THREE.Group(); // pointer tilt + sway

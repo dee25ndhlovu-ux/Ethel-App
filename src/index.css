@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Windows 11 dark theme floating on the mountain photo. */
+/* Windows 11 dark theme floating on a soft blue bloom, drawn for Octavious. */
 :root {
   color-scheme: dark;
   --acc: #4cc2ff;
@@ -15,7 +15,7 @@
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 html, body { overflow-x: clip; } /* nothing (like the 3D boxes) may widen the page past the screen */
-html { background: #011957; min-height: 100%; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+html { background: #040a1c; min-height: 100%; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
 body { font-size: 16px; line-height: 1.5; font-feature-settings: 'tnum' 0; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3 { text-wrap: balance; }
 p { text-wrap: pretty; }
@@ -26,30 +26,30 @@ input, textarea { caret-color: #4cc2ff; }
 .tabular-nums { font-variant-numeric: tabular-nums; }
 
 @layer components {
-  /* The mountain photo sits behind the whole site. */
+  /* The bloom wallpaper sits behind the whole site. */
   /* Outer layer drifts with the scroll (parallax); it runs 20vh taller so the drift never shows an edge.
      Inner layer settles from a slow zoom when the app opens. */
   .app-photo {
     position: fixed; inset: 0 0 -20vh 0; z-index: -2; pointer-events: none; overflow: hidden;
-    background: #011957; will-change: transform;
+    background: #040a1c; will-change: transform;
   }
   .app-photo-img {
     position: absolute; inset: 0;
-    background: #011957 url('/mountain.jpg') center 30% / cover no-repeat;
+    background: #040a1c url('/bloom.jpg') 72% 62% / cover no-repeat;
     animation: photo-settle 2.4s var(--ease-out) both;
   }
-  /* A light veil over the photo for the greeting; a deeper night scrim once there is text to read.
-     The photo stays visible everywhere. */
+  /* The bloom is already dark: a faint veil for the greeting, a light scrim once there is text to read.
+     The colour stays visible everywhere. */
   .app-veil {
     position: fixed; inset: 0; z-index: -1; pointer-events: none;
-    background: linear-gradient(to bottom, rgba(1, 16, 52, 0.55), rgba(1, 16, 52, 0.12) 45%, rgba(1, 16, 52, 0.35));
+    background: linear-gradient(to bottom, rgba(3, 8, 26, 0.35), rgba(3, 8, 26, 0) 40%, rgba(3, 8, 26, 0.2));
   }
   .app-wash {
     position: fixed; inset: 0; z-index: -1; pointer-events: none;
-    background: rgba(2, 14, 46, 0.66); transition: opacity .15s linear;
+    background: rgba(3, 8, 26, 0.38); transition: opacity .15s linear;
   }
   .w11-win { min-height: 100dvh; display: flex; flex-direction: column; }
-  /* Home's first screen: the greeting over the mountain. */
+  /* Home's first screen: the greeting over the bloom. */
   .home-hero {
     min-height: calc(100svh - 48px - 60px - 40px);
     display: flex; flex-direction: column; justify-content: space-between; gap: 32px;
@@ -58,12 +58,12 @@ input, textarea { caret-color: #4cc2ff; }
   .w11-tbar {
     position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px;
     height: 48px; padding: 0 8px 0 16px; padding-top: env(safe-area-inset-top); box-sizing: content-box;
-    background: rgba(2, 14, 46, 0);
+    background: rgba(4, 10, 30, 0);
     transition: background-color 240ms var(--ease-out);
   }
   /* Apple-style material: clear over the photo, frosted night once content slides underneath. */
   .w11-tbar[data-scrolled='true'] {
-    background: rgba(2, 14, 46, 0.74);
+    background: rgba(4, 10, 30, 0.72);
     backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
   }
   .w11-side { display: none; }
@@ -116,23 +116,23 @@ input, textarea { caret-color: #4cc2ff; }
   @media (hover: hover) and (pointer: fine) { .w11-acc:hover { background: #6bcdff; } }
   .w11-acc:active { background: #3aa9e3; color: rgba(0, 26, 51, 0.8); }
   .w11-input {
-    background: rgba(2, 14, 46, 0.45); color: #fff;
+    background: rgba(4, 10, 30, 0.45); color: #fff;
     border: 1px solid rgba(255, 255, 255, 0.14); border-bottom-color: rgba(255, 255, 255, 0.6);
     border-radius: 5px; outline: none; transition: border-color .1s;
   }
-  @media (hover: hover) and (pointer: fine) { .w11-input:hover { background: rgba(2, 14, 46, 0.55); } }
-  .w11-input:focus { background: rgba(2, 14, 46, 0.7); border-bottom: 2px solid var(--acc); }
+  @media (hover: hover) and (pointer: fine) { .w11-input:hover { background: rgba(4, 10, 30, 0.55); } }
+  .w11-input:focus { background: rgba(4, 10, 30, 0.7); border-bottom: 2px solid var(--acc); }
   .w11-input:focus-visible { outline: none; }
   .w11-input.is-bad { border-bottom: 2px solid #ffab9f; }
   .w11-input::placeholder { color: rgba(255, 255, 255, 0.62); }
   .w11-bottomnav {
-    background: rgba(2, 14, 46, 0.72);
+    background: rgba(4, 10, 30, 0.72);
     backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
   }
 }
 
 /* Dialogs are the one surface: solid night blue, raised. */
-.bg-night { background: #0a1d4c; }
+.bg-night { background: #0c1633; }
 /* Figures line up wherever they change. */
 .tabular-nums, [class*='tabular-nums'] { font-variant-numeric: tabular-nums; }
 
@@ -194,7 +194,7 @@ button:not(:disabled):active { transform: scale(0.97); }
   position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 45;
   display: flex; align-items: center; gap: 10px; max-width: min(92vw, 480px); padding: 12px 18px;
   border-radius: 20px; color: #fff; font-size: 15px; line-height: 1.35; text-align: left;
-  background: rgba(10, 29, 76, 0.86);
+  background: rgba(12, 22, 51, 0.9);
   backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
   opacity: 0; transform: translate3d(-50%, 140%, 0); pointer-events: none;

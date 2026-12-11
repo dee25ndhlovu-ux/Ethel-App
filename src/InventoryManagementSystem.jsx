@@ -571,8 +571,8 @@ const TABS = [
 
 // What each screen is for, in one plain sentence.
 const INTRO = {
-  till: ['Sell', 'Scan the barcode on an item, or tap its button. Each one sold comes off your stock.'],
-  delivery: ['Add products', 'When stock arrives, scan each box. A new product is set up once, then remembered. All your products are listed below.'],
+  till: ['Sell', 'Scan an item, or tap it below.'],
+  delivery: ['Add products', 'Stock that arrives, boxes to open, and everything you sell.'],
   money: ['Accounts', 'What you have made from sales, after the cost of the goods.'],
 };
 
@@ -685,6 +685,7 @@ export default function InventoryManagementSystem() {
   const [pendingLinkId, setPendingLinkId] = useState(null);
   const [unknownCode, setUnknownCode] = useState(null);
   const [draft, setDraft] = useState(null);
+  const [addView, setAddView] = useState('receive'); // Add products: receive | open | list
   const [draftErrors, setDraftErrors] = useState({});
   const [draftKey, setDraftKey] = useState(0);
   const [writeOff, setWriteOff] = useState(null);
@@ -1138,6 +1139,7 @@ export default function InventoryManagementSystem() {
     if (pendingLinkId) { linkScan(code, source); return; }
 
     const byBox = products.find((p) => p.box_barcode === code);
+    if (tab === 'delivery' || byBox) setAddView('receive');
     if (byBox) { receiveBox(byBox, source); return; }
 
     const byItem = products.find((p) => p.item_barcode === code);
@@ -1156,7 +1158,7 @@ export default function InventoryManagementSystem() {
     if (tab === 'delivery') {
       chirp('notice');
       openDraft(code);
-      log('info', `New box barcode ${code}. Fill in Step 2 to set it up.`, source);
+      log('info', `New barcode ${code}. Fill in the form below to set it up.`, source);
       return;
     }
     signal('error');
@@ -1176,6 +1178,7 @@ export default function InventoryManagementSystem() {
     setDraftErrors({});
     setDraftKey((k) => k + 1);
     setTab('delivery');
+    setAddView('receive');
     setUnknownCode(null);
   };
 
@@ -1284,7 +1287,7 @@ export default function InventoryManagementSystem() {
     commit('loading the examples', [...products, ...items], history);
     setIsDemo(true);
     setTab('home');
-    log('info', 'Added 7 example products. Try tapping “Bread loaf” to sell one.');
+    log('info', 'Added 7 example products. Try tapping “Bread loaf” to sell one.', 'Examples');
     chirp('notice');
     closeGuide();
   };
@@ -1330,6 +1333,7 @@ export default function InventoryManagementSystem() {
      ===================================================================== */
 
   const lastEvent = activity[0];
+  const scanNews = lastEvent && lastEvent.source !== 'Examples' ? lastEvent : null; // the scan line shows only what the till did
   const eventTone = {
     sale: 'text-emerald-700', delivery: 'text-link', move: 'text-link', link: 'text-link',
     loss: 'text-amber-700', error: 'text-red-700', info: 'text-slate-600',
@@ -1341,16 +1345,13 @@ export default function InventoryManagementSystem() {
     const label = linking
       ? `Scan one packet of ${pendingProduct.name} to link its barcode`
       : onDelivery
-        ? 'Step 1: Scan the barcode on the box that arrived'
-        : 'Scan or type a barcode';
+        ? 'Scan the box that arrived'
+        : 'Scan an item to sell it';
     const frame = linking ? 'text-amber-900' : '';
     return (
       <section className={frame}>
         <form onSubmit={(e) => { e.preventDefault(); handleScan(scanValue, 'Scanner'); setScanValue(''); }}>
-          <label htmlFor="ims-scan" className={`mb-2 flex items-center gap-2 font-semibold ${onDelivery ? 'text-base text-white sm:text-lg' : 'text-sm text-slate-800'}`}>
-            {!onDelivery && <Icon name="scan" className="h-4 w-4" />}
-            {label}
-          </label>
+          <label htmlFor="ims-scan" className={linking ? 'mb-2 block text-sm font-semibold' : 'sr-only'}>{label}</label>
           <div className="flex gap-2">
             <input
               id="ims-scan"
@@ -1363,7 +1364,7 @@ export default function InventoryManagementSystem() {
               autoCapitalize="off"
               spellCheck={false}
               enterKeyHint="go"
-              placeholder={linking ? 'Waiting for the packet barcode…' : 'Scan or type a code'}
+              placeholder={linking ? 'Waiting for the packet barcode…' : onDelivery ? 'Scan the box, or type its code' : 'Scan an item, or type its code'}
               className={`w11-input min-w-0 flex-1 px-3 font-mono text-base placeholder:font-sans ${onDelivery ? 'h-14 sm:text-lg' : 'h-12'}`}
             />
             <button type="button" aria-pressed={keyboardOn} title="Show the on-screen keyboard"
@@ -1390,14 +1391,14 @@ export default function InventoryManagementSystem() {
               <span className="text-red-700">No product has the barcode <span className="font-mono">{unknownCode}</span>.</span>
               <button type="button" onClick={() => openDraft(unknownCode)} className="font-semibold text-link underline underline-offset-2">Set it up as a new box</button>
             </>
-          ) : lastEvent ? (
-            <span className={eventTone[lastEvent.kind]}><time dateTime={new Date(lastEvent.t).toISOString()} title={exactWhen(lastEvent.t)} className="mr-1.5 whitespace-nowrap tabular-nums text-slate-500">{clock(lastEvent.t)}</time>{lastEvent.msg}</span>
+          ) : scanNews ? (
+            <span className={eventTone[scanNews.kind]}><time dateTime={new Date(scanNews.t).toISOString()} title={exactWhen(scanNews.t)} className="mr-1.5 whitespace-nowrap tabular-nums text-slate-500">{clock(scanNews.t)}</time>{scanNews.msg}</span>
           ) : (
             <span className="text-slate-500">{onDelivery
-              ? 'No scanner? Type the number under the barcode and press Enter.'
-              : 'No scanner? Type the number under the barcode and press Enter, or tap the camera.'}</span>
+              ? 'No scanner? Type the number under the barcode.'
+              : 'No scanner? Type the number under the barcode, or tap the camera.'}</span>
           )}
-          {undoStack.length > 0 && !linking && (
+          {undoStack.length > 0 && !linking && undoStack[0].label !== 'loading the examples' && (
             <button type="button" onClick={undo} className="inline-flex min-h-[32px] items-center gap-1 font-medium text-link">
               <Icon name="undo" className="h-4 w-4" />Undo {undoStack[0].label}
             </button>
@@ -1523,12 +1524,12 @@ export default function InventoryManagementSystem() {
                   ))}
                 </ul>
                 {inStoreroom.length > 3 && (
-                  <button type="button" onClick={() => setTab('delivery')} className={`${btn.base} ${btn.text} -ml-2`}>See all {inStoreroom.length} in the storeroom</button>
+                  <button type="button" onClick={() => { setTab('delivery'); setAddView('open'); }} className={`${btn.base} ${btn.text} -ml-2`}>See all {inStoreroom.length} in the storeroom</button>
                 )}
               </div>
             )}
             <div className="-ml-2 flex flex-wrap gap-4">
-              <button type="button" onClick={() => setTab('delivery')} className={`${btn.base} ${btn.text} text-base`}>
+              <button type="button" onClick={() => { setTab('delivery'); setAddView('receive'); }} className={`${btn.base} ${btn.text} text-base`}>
                 <Icon name="scan" />Scan a delivery
               </button>
               <button type="button" onClick={() => { setTab('delivery'); openDraft(''); }} className={`${btn.base} ${btn.text} text-base`}>
@@ -1556,17 +1557,32 @@ export default function InventoryManagementSystem() {
     );
   };
 
-  const renderIntro = () => (
-    <div className="">
-      <h1 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">{INTRO[tab][0]}</h1>
-      <p className="mt-1 text-slate-600">{INTRO[tab][1]}</p>
-      {tab === 'money' && undoStack.length > 0 && (
-        <button type="button" onClick={undo} className="mt-2 inline-flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900">
-          <Icon name="undo" className="h-4 w-4" />Undo {undoStack[0].label}
-        </button>
-      )}
-    </div>
-  );
+  const renderIntro = () => {
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const sold = tab === 'till' ? transactions.filter((t) => t.type === 'SALE' && t.t >= start.getTime()) : [];
+    const takings = sold.reduce((sum, t) => sum + (t.revenue || 0), 0);
+    const pieces = sold.reduce((sum, t) => sum + (t.qty || 0), 0);
+    return (
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0">
+          <h1 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">{INTRO[tab][0]}</h1>
+          <p className="mt-1 text-slate-600">{INTRO[tab][1]}</p>
+        </div>
+        {tab === 'till' && products.length > 0 && (
+          <p className="text-right" aria-live="polite">
+            <span className="block text-sm text-slate-500">Sold today</span>
+            <span className="block text-2xl font-semibold tabular-nums">{fmt(takings)}</span>
+            <span className="block text-sm text-slate-500">{pieces === 1 ? '1 item' : `${pieces} items`}</span>
+          </p>
+        )}
+        {tab === 'money' && undoStack.length > 0 && (
+          <button type="button" onClick={undo} className="inline-flex items-center gap-1 text-sm text-slate-600 hover:text-slate-900">
+            <Icon name="undo" className="h-4 w-4" />Undo {undoStack[0].label}
+          </button>
+        )}
+      </div>
+    );
+  };
 
   const renderGuide = () => {
     const steps = [
@@ -1612,51 +1628,31 @@ export default function InventoryManagementSystem() {
   };
 
   const renderSellList = () => (
-    <div className="grid gap-x-10 sm:grid-cols-2">
+    <div className="grid gap-x-12 sm:grid-cols-2">
       {tiles.map((p) => {
         const st = statusOf(p);
         const empty = p.shelf_stock < 1;
         return (
-          <button key={p.id} type="button" onClick={() => sellOne(p, 'Till button')}
-            data-reveal className="sell-row flex min-h-[60px] items-center gap-3 py-2 text-left">
+          <button key={p.id} type="button" onClick={() => sellOne(p, 'Till button')} aria-label={`Sell one ${p.name}, ${fmt(p.unit_selling_price)}`}
+            data-reveal className="sell-row flex min-h-[64px] items-center gap-4 py-2 text-left">
             <span className="min-w-0 flex-1">
-              <span className={`block font-semibold leading-snug ${empty ? 'text-slate-500' : 'text-slate-900'}`}>{p.name}</span>
-              {(empty || isLow(p)) && <span className={`block text-sm ${st.tone}`}>{st.word}</span>}
+              <span className={`block text-[17px] font-semibold leading-snug ${empty ? 'text-slate-500' : 'text-slate-900'}`}>{p.name}</span>
+              <span className={`block text-sm ${empty || isLow(p) ? st.tone : 'text-slate-500'}`}>{empty ? 'Shelf empty' : `${p.shelf_stock} on the shelf`}</span>
             </span>
-            <span className={`shrink-0 text-lg font-semibold tabular-nums ${empty ? 'text-slate-400' : 'text-link'}`}>
-              <span className="mr-1.5 text-sm font-medium">Sell</span>{fmt(p.unit_selling_price)}
-            </span>
+            <span className={`shrink-0 text-xl font-semibold tabular-nums ${empty ? 'text-slate-400' : 'text-link'}`}>{fmt(p.unit_selling_price)}</span>
           </button>
         );
       })}
     </div>
   );
 
-  const renderTill = () => (
-    <>
-      {products.length === 0 ? renderEmptyShop() : tiles.length === 0 ? (
-        <p className="text-sm text-slate-500">Scan an item to sell it. Goods without a barcode can get a button here: open them under Add products and turn on “Till button”.</p>
-      ) : (
-        <section>
-          <h2 className="mb-3 text-sm font-medium text-slate-500">Tap to sell</h2>
-          {renderSellList()}
-        </section>
-      )}
-      {activity.length > 0 && (
-        <section className="pt-2">
-          <h2 className="mb-2 text-sm font-medium text-slate-500">Just now</h2>
-          <ol>
-            {activity.slice(0, 5).map((a) => (
-              <li key={a.id} className="flex items-start gap-3 py-3 text-sm">
-                <time dateTime={new Date(a.t).toISOString()} title={exactWhen(a.t)} className="w-[4.75rem] shrink-0 whitespace-nowrap tabular-nums text-slate-500">{clock(a.t)}</time>
-                <span className="text-slate-700">{a.msg}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-    </>
-  );
+  const renderTill = () => {
+    if (products.length === 0) return renderEmptyShop();
+    if (tiles.length === 0) {
+      return <p className="text-slate-500">Scan an item to sell it. Goods without a barcode can get a button here: open them under Add products, My products, and turn on Till button.</p>;
+    }
+    return <section aria-label="Tap to sell">{renderSellList()}</section>;
+  };
 
   const renderDelivery = () => {
     const d = draft;
@@ -1672,147 +1668,153 @@ export default function InventoryManagementSystem() {
     const noBoxCode = products.filter((p) => !p.box_barcode && !(p.units_per_box === 1 && p.item_barcode));
     const waitingInBack = products.filter((p) => p.storeroom_stock > 0).sort((a, b) => isLow(b) - isLow(a) || a.name.localeCompare(b.name));
 
-    return (
-      <>
+    const form = d && (
+      <section aria-labelledby="draft-title" className="space-y-5">
+        <div className="flex items-baseline gap-3">
+          <h2 id="draft-title" className="font-display text-2xl font-semibold leading-tight">New product</h2>
+          <button type="button" onClick={() => setDraft(null)} className={`${btn.base} ${btn.text} ml-auto`}>Cancel</button>
+        </div>
+        <form onSubmit={submitDraft} noValidate className="grid gap-5 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <Field label="Name" htmlFor="ims-name" error={draftErrors.name}>
+              <input id="ims-name" ref={draftNameRef} value={d.name} onChange={set('name')} className={inputCls(draftErrors.name)} placeholder="e.g. Maputi 50g" autoComplete="off" />
+            </Field>
+          </div>
 
-        {noBoxCode.length > 0 && (
-          <div className="">
-            <p className="mb-2 text-sm text-slate-500">No barcode on the box? Tap to receive one:</p>
+          <fieldset className="sm:col-span-2">
+            <legend className="mb-1 text-sm font-medium text-slate-700">It comes</legend>
             <div className="-ml-2 flex flex-wrap gap-2">
-              {noBoxCode.map((p) => (
-                <button key={p.id} type="button" onClick={() => receiveBox(p, 'Screen tap')} className={`${btn.base} ${btn.text} min-h-[40px]`}>
-                  + {p.name}
-                </button>
+              {[['box', 'In boxes'], ['single', 'One at a time']].map(([k, t]) => (
+                <button key={k} type="button" aria-pressed={d.kind === k} onClick={() => setDraft({ ...d, kind: k })}
+                  className={`${btn.base} ${d.kind === k ? btn.textOn : btn.text} text-base`}>{t}</button>
               ))}
             </div>
+          </fieldset>
+
+          {isBox && (
+            <>
+              <Field label="Pieces in a box" htmlFor="ims-units_per_box" error={draftErrors.units_per_box}>
+                <input id="ims-units_per_box" type="number" min="1" step="1" inputMode="numeric" value={d.units_per_box} onChange={set('units_per_box')} className={inputCls(draftErrors.units_per_box)} />
+              </Field>
+              <Field label="Barcode on the box" htmlFor="ims-box_barcode" error={draftErrors.box_barcode}>
+                <input id="ims-box_barcode" value={d.box_barcode} onChange={set('box_barcode')} className={`${inputCls(draftErrors.box_barcode)} tabular-nums`} autoComplete="off" inputMode="numeric" />
+              </Field>
+            </>
+          )}
+          <Field label={isBox ? 'You pay for a box ($)' : 'You pay for one ($)'} htmlFor="ims-bulk_cost" error={draftErrors.bulk_cost}>
+            <input id="ims-bulk_cost" type="number" min="0" step="0.01" inputMode="decimal" value={d.bulk_cost} onChange={set('bulk_cost')} className={inputCls(draftErrors.bulk_cost)} placeholder="0.00" />
+          </Field>
+          <Field label="You sell one for ($)" htmlFor="ims-price" error={draftErrors.price}>
+            <input id="ims-price" type="number" min="0" step="0.01" inputMode="decimal" value={d.price} onChange={set('price')} className={inputCls(draftErrors.price)} placeholder="0.00" />
+          </Field>
+          <Field label={isBox ? 'Boxes that came today' : 'How many came today'} htmlFor="ims-boxes" error={draftErrors.boxes}>
+            <input id="ims-boxes" type="number" min="0" step="1" inputMode="numeric" value={d.boxes} onChange={set('boxes')} className={inputCls(draftErrors.boxes)} />
+          </Field>
+
+          <p className="text-slate-700 sm:col-span-2" aria-live="polite">
+            {Number.isFinite(pieceCost) && Number.isFinite(piecePrice) && piecePrice > 0 ? (
+              margin < 0
+                ? <span className="text-red-700">You lose <b className="tabular-nums">{fmt(-margin)}</b> on each one at this price.</span>
+                : <>You make <b className="tabular-nums text-emerald-700">{fmt(margin)}</b> on each one you sell.</>
+            ) : <span className="text-slate-500">Fill in both prices to see what you make on each one.</span>}
+          </p>
+
+          <details className="group sm:col-span-2" open={Boolean(draftErrors.reorder_level || draftErrors.item_barcode)}>
+            <summary className="-ml-2 inline-flex min-h-[44px] cursor-pointer list-none items-center rounded-[5px] px-2 text-sm font-semibold text-link hover:bg-white/10 [&::-webkit-details-marker]:hidden">
+              <span className="group-open:hidden">More options</span><span className="hidden group-open:inline">Fewer options</span>
+            </summary>
+            <div className="mt-3 grid gap-5 sm:grid-cols-2">
+              <Field label={isBox ? 'Barcode on one piece' : 'Barcode on the item'} htmlFor="ims-item_barcode" error={draftErrors.item_barcode}
+                hint={isBox ? 'Leave it empty. It is linked when you open the first box.' : 'Optional.'}>
+                <input id="ims-item_barcode" value={d.item_barcode} onChange={set('item_barcode')} className={`${inputCls(draftErrors.item_barcode)} tabular-nums`} autoComplete="off" inputMode="numeric" />
+              </Field>
+              <Field label="Warn me when the shelf has fewer than" htmlFor="ims-reorder_level" error={draftErrors.reorder_level}>
+                <input id="ims-reorder_level" type="number" min="0" step="1" inputMode="numeric" value={d.reorder_level} onChange={set('reorder_level')} className={inputCls(draftErrors.reorder_level)} />
+              </Field>
+              <Field label="Put today's stock" htmlFor="ims-place">
+                <select id="ims-place" value={d.place} onChange={set('place')} className={inputCls(false)}>
+                  <option value="storeroom">In the storeroom</option>
+                  <option value="shelf">Straight on the shelf</option>
+                </select>
+              </Field>
+              <label className="flex items-center gap-3 sm:col-span-2">
+                <input type="checkbox" className="h-5 w-5 accent-blue-600"
+                  checked={d.quick_tile === null ? !d.item_barcode.trim() && !(isBox && d.box_barcode.trim()) : d.quick_tile}
+                  onChange={(e) => setDraft({ ...d, quick_tile: e.target.checked })} />
+                <span className="text-sm">Show a button for it on Sell (for goods sold without scanning)</span>
+              </label>
+            </div>
+          </details>
+
+          <div className="sm:col-span-2">
+            <button type="submit" className={`${btn.base} ${btn.primary} w-full text-base sm:w-auto`}>Save and add to stock</button>
+          </div>
+        </form>
+      </section>
+    );
+
+    const views = [
+      ['receive', 'Receive'],
+      ['open', 'Open boxes', waitingInBack.length],
+      ['list', 'My products', products.length],
+    ];
+
+    return (
+      <>
+        {products.length > 0 && !d && (
+          <div className="-ml-2 flex flex-wrap gap-x-1 gap-y-1" role="tablist" aria-label="Add products">
+            {views.map(([k, label, n]) => (
+              <button key={k} type="button" role="tab" aria-selected={addView === k} onClick={() => setAddView(k)}
+                className={`${btn.base} ${addView === k ? '!px-3 bg-white/10 text-white' : '!px-3 text-slate-600 hover:bg-white/10 hover:text-white'} text-base`}>
+                {label}{n ? <span className={`tabular-nums ${addView === k ? 'text-link' : 'text-slate-500'}`}>{n}</span> : null}
+              </button>
+            ))}
           </div>
         )}
 
-        {d ? (
-          <section>
-            <div className="flex items-center gap-3 pt-3 pb-2">
-              <StepTag n="2" />
-              <h2 className="text-sm font-semibold">Step 2: Set up this product</h2>
-              <button type="button" onClick={() => setDraft(null)} className="ml-auto text-sm text-slate-500 hover:text-slate-900">Cancel</button>
-            </div>
-            <form onSubmit={submitDraft} noValidate className="grid gap-4 py-4 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <Field label="Product name" htmlFor="ims-name" error={draftErrors.name}>
-                  <input id="ims-name" ref={draftNameRef} value={d.name} onChange={set('name')} className={inputCls(draftErrors.name)} placeholder="e.g. Maputi 50g" autoComplete="off" />
-                </Field>
-              </div>
-
-              <fieldset className="sm:col-span-2">
-                <legend className="mb-1 text-sm font-medium text-slate-700">How does it arrive?</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  {[['box', 'In boxes of many', 'e.g. 24 packets in a box'], ['single', 'One piece each', 'e.g. a 10kg mealie-meal bag']].map(([k, t, s]) => (
-                    <label key={k} className={`cursor-pointer rounded-lg border p-3 ${d.kind === k ? 'border-link bg-white/10 ring-1 ring-link' : 'border-slate-300 hover:bg-white/10'}`}>
-                      <input type="radio" name="kind" value={k} checked={d.kind === k} onChange={() => setDraft({ ...d, kind: k })} className="sr-only" />
-                      <span className="block text-sm font-semibold">{t}</span>
-                      <span className="block text-xs text-slate-500">{s}</span>
-                    </label>
+        {d ? form : addView === 'receive' ? (
+          <div className="space-y-6">
+            {renderScanner()}
+            {noBoxCode.length > 0 && (
+              <div>
+                <p className="text-sm text-slate-500">No barcode on the box? Tap what came.</p>
+                <div className="-ml-2 mt-1 flex flex-wrap gap-x-2">
+                  {noBoxCode.map((p) => (
+                    <button key={p.id} type="button" onClick={() => receiveBox(p, 'Screen tap')} className={`${btn.base} ${btn.text} text-base`}>+ {p.name}</button>
                   ))}
                 </div>
-              </fieldset>
-
-              {isBox && (
-                <Field label="Box barcode" htmlFor="ims-box_barcode" error={draftErrors.box_barcode} hint="The wholesale barcode on the cardboard box.">
-                  <input id="ims-box_barcode" value={d.box_barcode} onChange={set('box_barcode')} className={`${inputCls(draftErrors.box_barcode)} font-mono`} autoComplete="off" inputMode="numeric" />
-                </Field>
-              )}
-              <Field label={isBox ? 'Packet barcode (optional)' : 'Barcode on the item (optional)'} htmlFor="ims-item_barcode" error={draftErrors.item_barcode}
-                hint={isBox ? 'Leave empty: it is linked in Step 3 when you open the first box.' : 'Scanning it on the Delivery tab receives one; on the Till it sells one.'}>
-                <input id="ims-item_barcode" value={d.item_barcode} onChange={set('item_barcode')} className={`${inputCls(draftErrors.item_barcode)} font-mono`} autoComplete="off" inputMode="numeric" />
-              </Field>
-              {isBox && (
-                <Field label="Pieces in 1 box" htmlFor="ims-units_per_box" error={draftErrors.units_per_box}>
-                  <input id="ims-units_per_box" type="number" min="1" step="1" inputMode="numeric" value={d.units_per_box} onChange={set('units_per_box')} className={inputCls(draftErrors.units_per_box)} />
-                </Field>
-              )}
-              <Field label={isBox ? 'Supplier wholesale cost per box ($)' : 'Supplier cost per item ($)'} htmlFor="ims-bulk_cost" error={draftErrors.bulk_cost}>
-                <input id="ims-bulk_cost" type="number" min="0" step="0.01" inputMode="decimal" value={d.bulk_cost} onChange={set('bulk_cost')} className={inputCls(draftErrors.bulk_cost)} placeholder="0.00" />
-              </Field>
-              <Field label="Till selling price per piece ($)" htmlFor="ims-price" error={draftErrors.price}>
-                <input id="ims-price" type="number" min="0" step="0.01" inputMode="decimal" value={d.price} onChange={set('price')} className={inputCls(draftErrors.price)} placeholder="0.00" />
-              </Field>
-              <Field label={isBox ? 'Boxes in this delivery' : 'Pieces in this delivery'} htmlFor="ims-boxes" error={draftErrors.boxes}>
-                <input id="ims-boxes" type="number" min="0" step="1" inputMode="numeric" value={d.boxes} onChange={set('boxes')} className={inputCls(draftErrors.boxes)} />
-              </Field>
-
-              <details className="group sm:col-span-2" open={Boolean(draftErrors.reorder_level)}>
-                <summary className="cursor-pointer list-none text-sm font-medium text-link [&::-webkit-details-marker]:hidden">
-                  <span className="group-open:hidden">More options</span><span className="hidden group-open:inline">Fewer options</span>
-                </summary>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                  <Field label="Warn me when the shelf has fewer than" htmlFor="ims-reorder_level" error={draftErrors.reorder_level}>
-                    <input id="ims-reorder_level" type="number" min="0" step="1" inputMode="numeric" value={d.reorder_level} onChange={set('reorder_level')} className={inputCls(draftErrors.reorder_level)} />
-                  </Field>
-                  <Field label="Put this delivery" htmlFor="ims-place">
-                    <select id="ims-place" value={d.place} onChange={set('place')} className={inputCls(false)}>
-                      <option value="storeroom">In the storeroom</option>
-                      <option value="shelf">Straight on the shop shelf</option>
-                    </select>
-                  </Field>
-                  <label className="flex items-center gap-3 sm:col-span-2">
-                    <input type="checkbox" className="h-5 w-5 accent-blue-600"
-                      checked={d.quick_tile === null ? !d.item_barcode.trim() && !(isBox && d.box_barcode.trim()) : d.quick_tile}
-                      onChange={(e) => setDraft({ ...d, quick_tile: e.target.checked })} />
-                    <span className="text-sm">Give it a tap button on the till (for goods sold without scanning)</span>
-                  </label>
-                </div>
-              </details>
-
-              <div className="py-1 text-sm text-slate-700 sm:col-span-2" aria-live="polite">
-                {Number.isFinite(pieceCost) && Number.isFinite(piecePrice) && piecePrice > 0 ? (
-                  margin < 0
-                    ? <span className="text-red-700">You lose <b className="tabular-nums">{fmt(-margin)}</b> on every piece at this price.</span>
-                    : <>You make <b className="tabular-nums text-emerald-700">{fmt(margin)}</b> on every piece sold.</>
-                ) : 'Fill in the cost and price to see what you make on each piece.'}
               </div>
-
-              <div className="flex gap-2 sm:col-span-2">
-                <button type="submit" className={`${btn.base} ${btn.primary} flex-1 sm:flex-none`}>Save product and receive stock</button>
-              </div>
-            </form>
-          </section>
-        ) : (
-          <p className="flex items-start gap-3 text-sm text-slate-500">
-            <StepTag n="2" />
-            <span className="pt-0.5">A box you have never had before opens a short setup form here.{' '}
-              <button type="button" onClick={() => openDraft('')} className="font-medium text-link underline underline-offset-2">Set one up by hand</button>
-            </span>
-          </p>
-        )}
-
-        <section>
-          <div className="flex items-center gap-3 pt-3 pb-2">
-            <StepTag n="3" />
-            <div>
-              <h2 className="text-sm font-semibold">Step 3: Put stock on the shelf</h2>
-              <p className="text-xs text-slate-500">When you open a box in the shop, tap it here so the count stays right.</p>
-            </div>
+            )}
+            <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.text} -ml-2 text-base`}>
+              <Icon name="boxes" />Something new came? Set it up
+            </button>
           </div>
-          {waitingInBack.length === 0 ? (
-            <p className="py-4 text-sm text-slate-500">Nothing is waiting in the storeroom.</p>
-          ) : (
-            <ul>
-              {waitingInBack.map((p) => {
-                const waiting = pendingLinkId === p.id;
-                return (
-                  <li key={p.id} className={`flex items-center gap-3 py-3`}>
-                    <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-2 font-medium"><span className="truncate">{p.name}</span></p>
-                      <p className="text-sm text-slate-500">{waiting ? 'Scan one packet now to link it' : <>{describeBack(p)} waiting{lastAt[p.id]?.DELIVERY ? <>, arrived <time className="whitespace-nowrap" dateTime={new Date(lastAt[p.id].DELIVERY).toISOString()} title={exactWhen(lastAt[p.id].DELIVERY)}>{when(lastAt[p.id].DELIVERY)}</time></> : null}</>}</p>
-                    </div>
-                    <button type="button" disabled={waiting} onClick={() => openBox(p)} className={`${btn.base} ${btn.text} shrink-0`}>
-                      {waiting ? 'Scanning…' : p.units_per_box > 1 ? 'Open box' : 'To shelf'}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+        ) : addView === 'open' ? (
+          <section aria-label="Open boxes">
+            <p className="text-slate-500">When you open a box in the shop, tap it here so the shelf count stays right.</p>
+            {waitingInBack.length === 0 ? (
+              <p className="py-6 text-slate-500">Nothing is waiting in the storeroom.</p>
+            ) : (
+              <ul className="mt-2">
+                {waitingInBack.map((p) => {
+                  const waiting = pendingLinkId === p.id;
+                  return (
+                    <li key={p.id} className="flex min-h-[64px] items-center gap-3 py-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[17px] font-semibold">{p.name}</p>
+                        <p className="text-sm text-slate-500">{waiting ? 'Scan one piece now to link it' : <>{describeBack(p)}{lastAt[p.id]?.DELIVERY ? <>, came <time className="whitespace-nowrap" dateTime={new Date(lastAt[p.id].DELIVERY).toISOString()} title={exactWhen(lastAt[p.id].DELIVERY)}>{dayWord(lastAt[p.id].DELIVERY)}</time></> : null}</>}</p>
+                      </div>
+                      <button type="button" disabled={waiting} onClick={() => openBox(p)} className={`${btn.base} ${btn.text} shrink-0 text-base`}>
+                        {waiting ? 'Scanning…' : p.units_per_box > 1 ? 'Open box' : 'To shelf'}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {pendingLinkId && renderScanner()}
+          </section>
+        ) : renderStock()}
       </>
     );
   };
@@ -2096,25 +2098,19 @@ export default function InventoryManagementSystem() {
         <main ref={mainRef} className="w11-sheet">
           <div className="mx-auto max-w-3xl">
             <div className="space-y-5">
-              {isDemo && products.length > 0 && tab !== 'home' && (
-                <p className="text-sm text-slate-600">
-                  You are trying it with example products.{' '}
-                  <button type="button" onClick={clearExamples} className="font-semibold text-link underline underline-offset-2">Clear them</button>
-                </p>
-              )}
               {tab !== 'home' && renderIntro()}
-              {(tab === 'till' || tab === 'delivery' || pendingLinkId) && products.length + (tab === 'delivery' ? 1 : 0) > 0 && renderScanner()}
+              {((tab === 'till' && products.length > 0) || (pendingLinkId && tab !== 'delivery')) && renderScanner()}
               {cameraOn && <CameraScanner products={products} onCode={(c) => handleScan(c, 'Camera')} onClose={() => setCameraOn(false)} />}
               {tab === 'home' && renderHome()}
               {tab === 'till' && renderTill()}
               {tab === 'delivery' && renderDelivery()}
-              {tab === 'delivery' && products.length > 0 && (
-                <>
-                  <h2 className="font-display pt-6 text-2xl font-semibold leading-tight">Your products</h2>
-                  {renderStock()}
-                </>
-              )}
               {tab === 'money' && renderMoney()}
+              {isDemo && products.length > 0 && tab !== 'home' && (
+                <p className="pt-10 text-sm text-slate-500">
+                  These are example products.{' '}
+                  <button type="button" onClick={clearExamples} className="font-semibold text-link">Clear them and start with my own</button>
+                </p>
+              )}
             </div>
           </div>
         </main>
