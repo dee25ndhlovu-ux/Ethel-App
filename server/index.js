@@ -23,8 +23,12 @@ const ORIGINS = new Set([
   ...String(process.env.ALLOWED_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean),
 ]);
 
+// Octavious keeps all its tables in its own schema, so it can share a database with other projects safely.
+const SCHEMA = /^[a-z_][a-z0-9_]*$/.test(process.env.DB_SCHEMA || '') ? process.env.DB_SCHEMA : 'octavious';
+
 const pool = new pg.Pool({
   connectionString: DATABASE_URL,
+  options: `-c search_path=${SCHEMA}`,
   ssl: /localhost|127\.0\.0\.1/.test(DATABASE_URL) || process.env.PGSSL === 'off' ? false : { rejectUnauthorized: false },
   max: 5,
 });
@@ -32,6 +36,7 @@ const pool = new pg.Pool({
 /* ---------- database ---------- */
 
 async function migrate() {
+  await pool.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA}`);
   await pool.query(`
     CREATE SEQUENCE IF NOT EXISTS change_seq;
     CREATE TABLE IF NOT EXISTS users (
