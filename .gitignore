@@ -7,3 +7,4 @@ dist
 desktop/node_modules/
 desktop/web/
 desktop/dist/
+server/node_modules/
