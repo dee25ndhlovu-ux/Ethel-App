@@ -740,6 +740,8 @@ function PeoplePanel({ token, me }) {
   const [error, setError] = useState('');
   const [form, setForm] = useState({ username: '', password: '', role: 'staff' });
   const [note, setNote] = useState('');
+  const [bad, setBad] = useState({});
+  const resultRef = useRef(null);
   const [resetFor, setResetFor] = useState(null);
   const [newPass, setNewPass] = useState('');
 
@@ -750,12 +752,20 @@ function PeoplePanel({ token, me }) {
 
   const add = async (e) => {
     e.preventDefault(); setNote(''); setError('');
+    const name = form.username.trim();
+    const problems = {};
+    if (!name) problems.username = 'Type their name.';
+    else if (!/^[A-Za-z0-9][A-Za-z0-9 ._-]{1,29}$/.test(name)) problems.username = 'Use 2 to 30 letters or numbers, starting with a letter or number.';
+    if (form.password.length < 6) problems.password = form.password ? `Too short: ${form.password.length} of 6 characters.` : 'Choose a password for them.';
+    setBad(problems);
+    if (Object.keys(problems).length) return;
     try {
       const { user } = await api('/api/users', { method: 'POST', token, body: form });
       setNote(`${user.username} can now log in with the password you chose. Tell them in person.`);
       setForm({ username: '', password: '', role: 'staff' });
       load();
     } catch (err) { setError(err.message); }
+    window.setTimeout(() => resultRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 50);
   };
   const setActive = async (u, active) => {
     setNote(''); setError('');
@@ -806,11 +816,11 @@ function PeoplePanel({ token, me }) {
       )}
       <form onSubmit={add} className="mt-6 grid gap-4 sm:grid-cols-2" noValidate>
         <h3 className="font-semibold sm:col-span-2">Add someone</h3>
-        <Field label="Username" htmlFor="people-user">
-          <input id="people-user" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" autoCapitalize="none" className={inputCls(false)} />
+        <Field label="Their name" htmlFor="people-user" error={bad.username} hint="They type this to log in.">
+          <input id="people-user" value={form.username} onChange={(e) => { setForm({ ...form, username: e.target.value }); setBad({ ...bad, username: '' }); }} autoComplete="off" autoCapitalize="none" className={inputCls(bad.username)} />
         </Field>
-        <Field label="Password" htmlFor="people-pass" hint="At least 6 characters.">
-          <input id="people-pass" type="text" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} autoComplete="off" className={inputCls(false)} />
+        <Field label="Password" htmlFor="people-pass" error={bad.password} hint="At least 6 letters or numbers.">
+          <input id="people-pass" type="text" value={form.password} onChange={(e) => { setForm({ ...form, password: e.target.value }); setBad({ ...bad, password: '' }); }} autoComplete="off" autoCapitalize="none" className={inputCls(bad.password)} />
         </Field>
         <fieldset className="sm:col-span-2">
           <legend className="mb-1 text-sm font-medium text-slate-700">They are</legend>
@@ -821,10 +831,10 @@ function PeoplePanel({ token, me }) {
           </div>
         </fieldset>
         <div className="sm:col-span-2">
-          <button type="submit" disabled={!form.username.trim() || form.password.length < 6} className={`${btn.base} ${btn.primary}`}>Add {form.role === 'owner' ? 'owner' : 'staff member'}</button>
+          <button type="submit" className={`${btn.base} ${btn.primary}`}>Add {form.role === 'owner' ? 'owner' : 'staff member'}</button>
         </div>
       </form>
-      <p className="mt-3 min-h-[24px] text-sm" role="status">
+      <p ref={resultRef} className="mt-3 min-h-[24px] scroll-mb-24 text-base" role="status">
         {error ? <span className="text-red-700">{error}</span> : <span className="text-emerald-700">{note}</span>}
       </p>
     </section>
