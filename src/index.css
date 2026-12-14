@@ -74,7 +74,7 @@ input, textarea { caret-color: #4d7c0f; }
   }
   /* Clear at the top; frosted once content slides underneath. */
   .w11-tbar[data-scrolled='true'] {
-    background: rgba(251, 251, 248, 0.6);
+    background: rgba(251, 251, 248, 0.86);
     -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
   }
   .w11-side { display: none; }
@@ -309,3 +309,29 @@ button:not(:disabled):active { transform: scale(0.97); }
 input.no-spin::-webkit-outer-spin-button,
 input.no-spin::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 input.no-spin { -moz-appearance: textfield; appearance: textfield; }
+
+
+/* ===================== Liquid glass =====================
+   Floating surfaces (menus, sheets, the note after a sale) bend what is behind their rim,
+   catch light on their top-left edge, and stay clear in the middle. */
+.liquid { isolation: isolate; }
+.bg-night.liquid { position: relative; }
+.liquid::after {
+  /* Specular rim: bright where the light hits, soft on the far side. */
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  box-shadow:
+    inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.95),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 0 18px rgba(255, 255, 255, 0.35);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.18));
+}
+.lg-on .liquid {
+  /* Clear enough to see colour and shapes move behind it, frosted enough that labels stay readable. */
+  background: rgba(255, 255, 255, 0.6);
+  -webkit-backdrop-filter: url(#lg) blur(10px) saturate(190%) brightness(1.05);
+  backdrop-filter: url(#lg) blur(10px) saturate(190%) brightness(1.05);
+}
+.lg-on .bg-night.liquid { background: rgba(255, 255, 255, 0.72); }
+@media (prefers-reduced-transparency: reduce) {
+  .lg-on .liquid { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

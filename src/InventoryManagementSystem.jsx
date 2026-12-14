@@ -860,7 +860,7 @@ function AccountSheet({ me, token, sync, onClose, onLogOut }) {
   return (
     <div className="sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-slate-900/20 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div role="dialog" aria-modal="true" aria-labelledby="me-title"
-        className="sheet w-full max-w-md rounded-t-3xl bg-night p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
+        className="sheet w-full max-w-md rounded-t-3xl bg-night liquid p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <h2 id="me-title" className="text-xl font-semibold">{me.username}</h2>
@@ -2306,7 +2306,7 @@ export default function InventoryManagementSystem() {
     return (
       <div className="sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-slate-900/20 sm:items-center sm:p-4">
         <div role="dialog" aria-modal="true" aria-labelledby="guide-title"
-          className="sheet max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-night p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
+          className="sheet max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-night liquid p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
           <h2 id="guide-title" className="font-display text-[34px] font-semibold leading-[1.08] tracking-[-0.022em]">How Octavious works</h2>
           <p className="mt-2 text-slate-600">It counts everything in your shop, so you always know what you have, what sold and what to reorder. Tap a question to see how.</p>
           <div className="mt-4">
@@ -2602,7 +2602,7 @@ export default function InventoryManagementSystem() {
     return (
       <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-slate-900/20 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setDetailId(null); }}>
         <div ref={detailDrag.ref} role="dialog" aria-modal="true" aria-labelledby="pd-title"
-          className="sheet max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+          className="sheet max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night liquid p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
           <Grabber handle={detailDrag.handle} />
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
@@ -2849,7 +2849,7 @@ export default function InventoryManagementSystem() {
           </button>
         </header>
 
-        <nav className="w11-side glass" aria-label="Sections" data-narrow={narrow ? 'true' : 'false'}>
+        <nav className="w11-side glass liquid" aria-label="Sections" data-narrow={narrow ? 'true' : 'false'}>
           <span className="side-pill" aria-hidden="true" style={{ transform: `translate3d(0, ${Math.max(0, tabs.findIndex((t) => t.id === tab)) * 42}px, 0)` }} />
           {tabs.map((t) => (
             <button key={t.id} type="button" onClick={() => setTab(t.id)} aria-current={tab === t.id ? 'page' : undefined} className="w11-navitem"
@@ -2889,7 +2889,7 @@ export default function InventoryManagementSystem() {
         </main>
       </div>
 
-      <nav className={`w11-bottomnav glass fixed z-30 grid ${tabs.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} md:hidden`} aria-label="Sections">
+      <nav className={`w11-bottomnav glass liquid fixed z-30 grid ${tabs.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} md:hidden`} aria-label="Sections">
         {tabs.map((t) => {
           const on = tab === t.id;
           return (
@@ -2905,7 +2905,7 @@ export default function InventoryManagementSystem() {
         })}
       </nav>
 
-      <div role="status" aria-live="polite" className="toast" data-show={toast?.show ? 'true' : 'false'}>
+      <div role="status" aria-live="polite" className="toast liquid" data-show={toast?.show ? 'true' : 'false'}>
         {toast && (
           <>
             <Icon name={toast.kind === 'error' ? 'alert' : 'check'} className={`h-5 w-5 shrink-0 ${toast.kind === 'error' ? 'text-red-600' : 'text-emerald-700'}`} />
@@ -2930,7 +2930,7 @@ export default function InventoryManagementSystem() {
         return (
           <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-slate-900/20 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setReceiveFor(null); }}>
             <form ref={rcDrag.ref} role="dialog" aria-modal="true" aria-labelledby="rc-title" onSubmit={confirmReceive} noValidate
-              className="sheet max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+              className="sheet max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night liquid p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
               <Grabber handle={rcDrag.handle} />
               <h2 id="rc-title" className="text-xl font-semibold">How many {p.name} came?</h2>
               <div className="mt-4 flex items-center gap-3">
@@ -2987,7 +2987,7 @@ export default function InventoryManagementSystem() {
         return (
           <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-slate-900/20 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setRefund(null); }}>
             <form ref={rfDrag.ref} role="dialog" aria-modal="true" aria-labelledby="rf-title" onSubmit={confirmRefund} noValidate
-              className="sheet max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+              className="sheet max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night liquid p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
               <Grabber handle={rfDrag.handle} />
               {!p ? (
                 <>
@@ -3067,7 +3067,7 @@ export default function InventoryManagementSystem() {
         return (
           <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-slate-900/20 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>
             <div ref={woDrag.ref} role="dialog" aria-modal="true" aria-labelledby="wo-pick-title"
-              className="sheet max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+              className="sheet max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night liquid p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
               <Grabber handle={woDrag.handle} />
               <h2 id="wo-pick-title" className="text-xl font-semibold">What is broken or spoiled?</h2>
               <label htmlFor="wo-find" className="sr-only">Find the product by name</label>
@@ -3095,7 +3095,7 @@ export default function InventoryManagementSystem() {
       {writeOff && woProduct && (
         <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-slate-900/20 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>
           <form ref={woDrag.ref} role="dialog" aria-modal="true" aria-labelledby="wo-title" onSubmit={confirmWriteOff}
-            className="sheet w-full max-w-md rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+            className="sheet w-full max-w-md rounded-t-3xl bg-night liquid p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
             <Grabber handle={woDrag.handle} />
             <h2 id="wo-title" className="text-xl font-semibold">Write off {woProduct.name}</h2>
             <p className="mt-1 text-sm text-slate-600">For broken, expired or spoiled stock. It comes off the count{isOwner ? ' and its cost goes into the money records as a loss' : ''}.</p>

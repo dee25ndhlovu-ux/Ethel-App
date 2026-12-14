@@ -4,6 +4,9 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/inter/opsz.css';
 import InventoryManagementSystem from './InventoryManagementSystem.jsx';
 import './index.css';
+import { installLiquidGlass } from './liquidGlass.js';
+
+installLiquidGlass();
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
