@@ -2107,10 +2107,9 @@ export default function InventoryManagementSystem() {
     if (products.length === 0) return renderEmptyShop();
     const q = sellSearch.trim().toLowerCase();
     const byName = (a, b) => a.name.localeCompare(b.name);
-    // Each word typed must start a word of the name: "co" finds Coke and Cooking oil, not Scones.
+    // Letters typed anywhere in the name: "co" finds Coke, Cooking oil and Scones.
     const words = q.split(/\s+/).filter(Boolean);
-    const matches = (p) => { const nw = p.name.toLowerCase().split(/[\s\-/(),.]+/); return words.every((w) => nw.some((x) => x.startsWith(w))); };
-    const found = q ? tiles.filter(matches) : linkCode ? [...products].sort(byName) : null;
+    const found = q ? tiles.filter((p) => words.every((w) => p.name.toLowerCase().includes(w))) : linkCode ? [...products].sort(byName) : null;
     const done = () => { setSellSearch(''); focusScanner(); };
     // Enter in the name box: a scanner gun that typed here still sells; one match by name sells too.
     const submit = (e) => {
