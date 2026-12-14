@@ -2255,6 +2255,11 @@ export default function InventoryManagementSystem() {
         'For the barcode, type the number or tap Scan code and point the camera at it. No barcode? Leave it empty. It can still be sold by tapping it.',
         'Type what you pay and what you sell one for, then how many came. Tap Save.',
       ]]] : []),
+      ['alert', 'Something is broken or spoiled', [
+        'Go to Add products and tap "Something broken or spoiled?". Find the product.',
+        'Type how many, and choose why: broken, expired, spoiled, stolen or other.',
+        isOwner ? 'Tap Write off. It comes off the stock and its cost shows in Accounts as a loss.' : 'Write what happened. The owner will read it. Then tap Write off and it comes off the stock.',
+      ]],
       ['home', 'Check how the shop is doing', [
         'Home shows what is running low or sold out. Tap "+ 1 box came" when a box arrives.',
         'Tap any product to see how many are left, when it last sold and when stock last came in.',
@@ -2264,9 +2269,7 @@ export default function InventoryManagementSystem() {
         'Right after you do something, tap Undo. It takes back just that one thing.',
         ...(isOwner ? [
           'To change a price, name or barcode, tap the product and change it there.',
-          'Broken, spoiled or stolen? Go to Add products and tap "Something broken or spoiled?".',
         ] : [
-          'Something broke, spoiled or went missing? Go to Add products, tap "Something broken or spoiled?", choose the product and write what happened.',
           'To change a price, ask the owner.',
         ]),
       ]],
@@ -2274,7 +2277,7 @@ export default function InventoryManagementSystem() {
         ['user', 'Add someone to the shop', [
           'Go to Accounts, then People, then Add someone.',
           'Type their name and a password of at least 6 letters or numbers. Choose Staff or An owner. Tell them the password in person.',
-          'Staff can sell and receive stock. They can’t see what you paid, change prices or open Accounts.',
+          'Staff can sell, receive stock, give money back and write off broken stock. For money back and write-offs they must write why. They can’t see what you paid, change prices or open Accounts.',
           'Someone left? Tap Remove access. Forgot their password? Tap New password.',
         ]],
         ['boxes', 'Keep a copy of your records', [
