@@ -1024,6 +1024,7 @@ export default function InventoryManagementSystem() {
   const [period, setPeriod] = useState('all');
   const [scanValue, setScanValue] = useState('');
   const [keyboardOn, setKeyboardOn] = useState(false);
+  useEffect(() => { setKeyboardOn(false); }, [tab]); // a new page starts ready for the scanner gun again
   const [cameraOn, setCameraOn] = useState(false);
   const [flash, setFlash] = useState(null);
   const [toast, setToast] = useState(null);
@@ -2020,7 +2021,16 @@ export default function InventoryManagementSystem() {
               ref={scannerRef}
               value={scanValue}
               onChange={(e) => setScanValue(e.target.value)}
-              inputMode={keyboardOn ? 'text' : 'none'}
+              inputMode={keyboardOn ? 'numeric' : 'none'}
+              // The keyboard stays hidden for scanner guns. A finger tap on the bar means "I want to type":
+              // switch the keyboard on and re-focus, so the phone shows it straight away.
+              onPointerDown={(e) => {
+                if (e.pointerType === 'mouse' || keyboardOn) return;
+                const el = e.currentTarget;
+                el.setAttribute('inputmode', 'numeric');
+                setKeyboardOn(true);
+                if (document.activeElement === el) el.blur();
+              }}
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="off"
