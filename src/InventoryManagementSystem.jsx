@@ -1873,36 +1873,76 @@ export default function InventoryManagementSystem() {
     setIsDemo(false);
   };
 
-  // Backups: the owner downloads the records as spreadsheet files (open in Excel or Google Sheets).
+  // Backups: the owner downloads every record as one Word document to keep somewhere safe.
   const [lastBackup, setLastBackup] = useState(() => loadJSON('octavious_last_backup', 0));
-  const downloadCsv = (kind) => {
-    const pad = (n) => String(n).padStart(2, '0');
-    const day = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    const money = (n) => (Number(n) || 0).toFixed(2);
-    const words = { SALE: 'Sold', DELIVERY: 'Came in', LOSS: 'Written off', MOVE: 'Moved' };
-    const rows = kind === 'sales'
-      ? [['Date', 'Time', 'What happened', 'Product', 'How many', 'Money in ($)', 'Cost ($)', 'By', 'Note']].concat(
-        [...transactions].sort((a, b) => a.t - b.t).map((t) => {
-          const d = new Date(t.t);
-          return [day(d), `${pad(d.getHours())}:${pad(d.getMinutes())}`, words[t.type] || t.type, t.name, t.qty, money(t.revenue), money(t.cost), t.by || '', t.note || ''];
-        }))
-      : [['Product', 'In stock', 'Sells for ($)', 'Costs you each ($)', 'Pieces in a box', 'Barcode on the box', 'Barcode on one piece', 'Reorder when below']].concat(
-        [...products].sort((a, b) => a.name.localeCompare(b.name)).map((p) => [
-          p.name, p.shelf_stock, money(p.unit_selling_price), money(unitCost(p)), p.units_per_box, p.box_barcode, p.item_barcode, p.reorder_level,
-        ]));
-    // Barcodes are long numbers: ="..." keeps Excel from turning them into 6.0011E+12.
-    const cell = (c) => (/^\d{8,}$/.test(String(c)) ? `"=""${c}"""` : `"${String(c ?? '').replace(/"/g, '""')}"`);
-    const csv = '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url; a.download = `octavious-${kind === 'sales' ? 'sales' : 'products'}-${day(new Date())}.csv`;
-    document.body.appendChild(a); a.click(); a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-    const now = Date.now();
-    setLastBackup(now); saveJSON('octavious_last_backup', now);
-    log('info', kind === 'sales' ? `Downloaded ${plural(transactions.length, 'record')} of sales and deliveries.` : `Downloaded ${plural(products.length, 'product')} with their stock.`);
-  };
+  const [making, setMaking] = useState(false);
+  const downloadWord = async () => {
+    setMaking(true);
+    try {
+      const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, HeadingLevel, PageOrientation, AlignmentType } = await import('docx');
+      const pad = (n) => String(n).padStart(2, '0');
+      const day = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const time = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      const words = { SALE: 'Sold', DELIVERY: 'Came in', LOSS: 'Written off', MOVE: 'Moved' };
+      const now = new Date();
+      const cell = (text, { bold = false, right = false } = {}) => new TableCell({
+        children: [new Paragraph({ alignment: right ? AlignmentType.RIGHT : AlignmentType.LEFT, children: [new TextRun({ text: String(text ?? ''), bold, size: 18 })] })],
+      });
+      const table = (head, rows, rightCols = []) => new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        rows: [
+          new TableRow({ tableHeader: true, children: head.map((h, i) => cell(h, { bold: true, right: rightCols.includes(i) })) }),
+          ...rows.map((r) => new TableRow({ children: r.map((c, i) => cell(c, { right: rightCols.includes(i) })) })),
+        ],
+      });
+      const p = (text, opts = {}) => new Paragraph({ spacing: { after: 120 }, children: [new TextRun({ text, ...opts })] });
+      const h = (text) => new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: { before: 360, after: 160 }, children: [new TextRun(text)] });
 
+      const sales = transactions.filter((t) => t.type === 'SALE');
+      const revenue = sales.reduce((s, t) => s + t.revenue, 0);
+      const cogs = sales.reduce((s, t) => s + t.cost, 0);
+      const lost = transactions.filter((t) => t.type === 'LOSS').reduce((s, t) => s + t.cost, 0);
+      const stockValue = products.reduce((s, x) => s + Math.max(0, x.shelf_stock) * unitCost(x), 0);
+      const sorted = [...products].sort((a, b) => a.name.localeCompare(b.name));
+      const history = [...transactions].sort((a, b) => b.t - a.t);
+
+      const doc = new Document({
+        creator: 'Octavious',
+        title: `Octavious records ${day(now)}`,
+        sections: [{
+          properties: { page: { size: { orientation: PageOrientation.LANDSCAPE } } },
+          children: [
+            new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun('Octavious records')] }),
+            p(`Downloaded on ${day(now)} at ${time(now)}${me ? ` by ${me.username}` : ''}.`),
+            h('Summary'),
+            p(`Products: ${products.length}. Pieces in stock: ${products.reduce((s, x) => s + Math.max(0, x.shelf_stock), 0)}. Stock is worth ${fmt(stockValue)} at what you paid.`),
+            p(`All sales so far: ${fmt(revenue)} taken in. The goods sold cost ${fmt(cogs)}${lost ? `, and ${fmt(lost)} was written off` : ''}. Profit: ${fmt(revenue - cogs - lost)}.`),
+            h('Products and stock'),
+            table(['Product', 'In stock', 'Sells for', 'Costs you each', 'Pieces in a box', 'Barcode on the box', 'Barcode on one piece'],
+              sorted.map((x) => [x.name, x.shelf_stock, fmt(x.unit_selling_price), fmt(unitCost(x)), x.units_per_box, x.box_barcode || '-', x.item_barcode || '-']),
+              [1, 2, 3, 4]),
+            h('Sales, deliveries and write-offs'),
+            p(history.length ? `${plural(history.length, 'record')}, newest first.` : 'Nothing recorded yet.'),
+            ...(history.length ? [table(['Date', 'Time', 'What happened', 'Product', 'How many', 'Money in', 'Cost', 'By', 'Note'],
+              history.map((t) => { const d = new Date(t.t); return [day(d), time(d), words[t.type] || t.type, t.name, t.qty, t.type === 'SALE' ? fmt(t.revenue) : '', t.cost ? fmt(t.cost) : '', t.by || '', t.note || '']; }),
+              [4, 5, 6])] : []),
+          ],
+        }],
+      });
+      const blob = await Packer.toBlob(doc);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `Octavious records ${day(now)}.docx`;
+      document.body.appendChild(a); a.click(); a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setLastBackup(now.getTime()); saveJSON('octavious_last_backup', now.getTime());
+      log('info', `Downloaded your records: ${plural(products.length, 'product')} and ${plural(transactions.length, 'record')}.`);
+    } catch {
+      log('error', 'The records could not be made. Check the internet connection and try again.');
+    } finally {
+      setMaking(false);
+    }
+  };
 
   /* =====================================================================
      VIEWS
@@ -2139,29 +2179,75 @@ export default function InventoryManagementSystem() {
   };
 
   const renderGuide = () => {
-    const steps = [
-      ['boxes', 'When stock arrives', 'Go to Add products and scan the box. Octavious adds it to your stock.'],
-      ['till', 'When you sell', 'Go to Sell and scan the item, or tap its button. One comes off your stock.'],
-      ['home', 'Every day', 'Home tells you if everything looks good, or what needs your attention.'],
+    // The how-to: short answers, each opened with one tap. Staff see only what they can do.
+    const topics = [
+      ['till', 'Sell something', [
+        'Go to Sell and tap the product. One comes off the stock.',
+        'Or scan its barcode with the scanner, or tap Camera and hold the barcode in the frame.',
+        'Can’t see it? Type a few letters of its name in the search box. "co" finds Scones and Cooking oil.',
+        'If you scan a barcode the shop doesn’t know yet, tap "It is one of my products" and choose which one. Next time it scans by itself.',
+      ]],
+      ['boxes', 'Stock came in', [
+        'Go to Add products. Scan the box and a whole box is added. Scan one piece and 1 is added.',
+        'No barcode? Under "Or type what came", find the product and tap Add. Type how many pieces came, or tap "+ 1 box".',
+        ...(isOwner ? ['You can also type what you paid in total, from the invoice. Octavious works out the new cost of each piece. You can change the selling price there too.'] : []),
+      ]],
+      ...(isOwner ? [['boxes', 'Set up a new product', [
+        'Go to Add products and tap "Something new came? Set it up".',
+        'Type its name. Choose "In boxes" or "One at a time".',
+        'For the barcode, type the number or tap Scan code and point the camera at it. No barcode? Leave it empty. It can still be sold by tapping it.',
+        'Type what you pay and what you sell one for, then how many came. Tap Save.',
+      ]]] : []),
+      ['home', 'Check how the shop is doing', [
+        'Home shows what is running low or sold out. Tap "+ 1 box came" when a box arrives.',
+        'Tap any product to see how many are left, when it last sold and when stock last came in.',
+        ...(isOwner ? ['Accounts shows your profit for today, this week, this month or all time. Tap Full breakdown for every sale.'] : []),
+      ]],
+      ['undo', 'Fix a mistake', [
+        'Right after you do something, tap Undo. It takes back just that one thing.',
+        ...(isOwner ? [
+          'To change a price, name or barcode, tap the product and change it there.',
+          'Broken, spoiled or stolen? Tap the product, then Write off.',
+        ] : ['To change a price or remove stock that broke, ask the owner.']),
+      ]],
+      ...(isOwner ? [
+        ['user', 'Add someone to the shop', [
+          'Go to Accounts, then People, then Add someone.',
+          'Type their name and a password of at least 6 letters or numbers. Choose Staff or An owner. Tell them the password in person.',
+          'Staff can sell and receive stock. They can’t see what you paid, change prices or open Accounts.',
+          'Someone left? Tap Remove access. Forgot their password? Tap New password.',
+        ]],
+        ['boxes', 'Keep a copy of your records', [
+          'Go to Accounts and tap "Download my records (Word)". You get one Word document with every product and every sale.',
+          'Do it once a week and save it on your computer or in Google Drive.',
+        ]],
+      ] : []),
+      ['alert', 'No internet', [
+        'Keep selling. Octavious saves everything on this device and sends it when the internet comes back.',
+        'Don’t log out while it says changes are waiting, or they could be lost.',
+      ]],
     ];
     const fresh = shopEmpty && isOwner;
     return (
       <div className="sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4">
         <div role="dialog" aria-modal="true" aria-labelledby="guide-title"
           className="sheet max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-night p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
-          <h2 id="guide-title" className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">Welcome to Octavious</h2>
-          <p className="mt-2 text-slate-600">It keeps count of everything in your shop, so you always know what you have, what sold, and what to reorder.</p>
-          <ol className="mt-5 space-y-4">
-            {steps.map(([icon, title, text], i) => (
-              <li key={title} className="flex gap-4">
-                <Icon name={icon} className="mt-0.5 h-6 w-6 shrink-0 text-link" />
-                <div>
-                  <p className="font-semibold">{i + 1}. {title}</p>
-                  <p className="text-sm text-slate-600">{text}</p>
-                </div>
-              </li>
+          <h2 id="guide-title" className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">How Octavious works</h2>
+          <p className="mt-2 text-slate-600">It counts everything in your shop, so you always know what you have, what sold and what to reorder. Tap a question to see how.</p>
+          <div className="mt-4">
+            {topics.map(([icon, title, lines]) => (
+              <details key={title} className="group">
+                <summary className="flex min-h-[48px] cursor-pointer list-none items-center gap-3 py-2 font-semibold [&::-webkit-details-marker]:hidden">
+                  <Icon name={icon} className="h-5 w-5 shrink-0 text-link" />
+                  <span className="flex-1">{title}</span>
+                  <svg viewBox="0 0 24 24" className="h-4 w-4 text-slate-400 transition group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+                </summary>
+                <ol className="mb-3 ml-8 list-decimal space-y-1.5 pl-4 text-slate-600">
+                  {lines.map((l) => <li key={l}>{l}</li>)}
+                </ol>
+              </details>
             ))}
-          </ol>
+          </div>
           <p className="mt-5 text-sm text-slate-600">A USB or Bluetooth barcode scanner works straight away. No scanner? Type the number printed under the barcode.</p>
           {!installed && (installPrompt ? (
             <p className="mt-3 text-sm text-slate-600">Put Octavious on this device as an app, so it opens with one tap and works without internet.{' '}
@@ -2615,15 +2701,12 @@ export default function InventoryManagementSystem() {
         <section aria-labelledby="backup-title" className="pt-6">
           <h2 id="backup-title" className="font-display text-2xl font-semibold leading-tight">Keep a copy of your records</h2>
           <p className="mt-1 max-w-prose text-slate-600">
-            Download your records and keep them safe, on your computer or in Google Drive. They open in Excel or Google Sheets.
+            One Word document with every product and every sale, delivery and write-off. Keep it safe, on your computer or in Google Drive.
             {' '}{lastBackup ? `Last downloaded on this device: ${when(lastBackup)}.` : 'Not downloaded on this device yet.'}
           </p>
           <div className="-ml-2 mt-2 flex flex-col items-start">
-            <button type="button" onClick={() => downloadCsv('sales')} disabled={!transactions.length} className={`${btn.base} ${btn.text} text-base`}>
-              Download sales and deliveries
-            </button>
-            <button type="button" onClick={() => downloadCsv('products')} disabled={!products.length} className={`${btn.base} ${btn.text} text-base`}>
-              Download products and stock
+            <button type="button" onClick={downloadWord} disabled={making || (!transactions.length && !products.length)} className={`${btn.base} ${btn.text} text-base`}>
+              {making ? 'Making your document…' : 'Download my records (Word)'}
             </button>
           </div>
         </section>
