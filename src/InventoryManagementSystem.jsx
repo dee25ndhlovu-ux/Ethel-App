@@ -1281,96 +1281,140 @@ export default function InventoryManagementSystem() {
     return () => el.classList.remove('snap-home');
   }, [tab]);
 
-  // One swipe or one wheel turn = one section. Browser snapping alone picks the nearest section,
-  // so a small swipe could spring back; this sends each gesture to the next or previous section.
-  // A section taller than the screen scrolls normally until its edge.
+  // One swipe or one wheel turn = one section (Apple-style paging, apple-design skill):
+  // - the page follows the finger 1:1 while it is down (no browser momentum to fight),
+  // - on release the finger's speed decides the section (momentum projection), and
+  // - a critically damped spring carries that speed into a smooth settle, with no overshoot.
+  // A new touch grabs the page mid-glide. A section taller than the screen pages through itself first.
   useEffect(() => {
     if (tab !== 'home') return undefined;
     const BAR = 48;
-    let busyUntil = 0; let lastWheel = 0; let touchY = null; let touchT = 0; let touchFrom = 0;
+    const still = reducedMotion();
+    const docEl = document.documentElement;
     const stops = () => {
       const hero = document.querySelector('.home-hero');
       const els = [hero, ...document.querySelectorAll('.home-page [data-panel]')].filter(Boolean);
-      // layout position (offsetTop ignores the fade's small shift)
       const docTop = (el) => { let y = 0; for (let n = el; n; n = n.offsetParent) y += n.offsetTop; return y; };
-      return els.map((el, i) => ({ el, h: el.offsetHeight, top: i === 0 ? 0 : Math.round(docTop(el) - BAR) }));
+      return els.map((el, i) => ({ h: el.offsetHeight, top: i === 0 ? 0 : Math.round(docTop(el) - BAR) }));
     };
-    const currentIndex = (list, at = window.scrollY) => {
-      const y = at + 2; let idx = 0;
-      list.forEach((s2, i) => { if (s2.top <= y) idx = i; });
-      return idx;
-    };
-    const go = (dir, from = window.scrollY) => {
-      const list = stops(); const i = currentIndex(list, from); const cur = list[i];
-      const vh = window.innerHeight - BAR - (window.innerWidth < 768 ? 60 : 0);
-      const curH = cur.h;
-      const y = from;
-      const behavior = reducedMotion() ? 'auto' : 'smooth';
-      // a section taller than the screen: page through it to its bottom edge first
-      if (dir > 0 && curH > vh + 4 && y + vh < cur.top + curH - 4) {
-        busyUntil = performance.now() + 650;
-        window.scrollTo({ top: Math.min(cur.top + curH - vh, y + Math.round(vh * 0.85)), behavior });
-        return true;
+    const viewH = () => window.innerHeight - BAR - (window.innerWidth < 768 ? 60 : 0);
+    const maxY = () => docEl.scrollHeight - window.innerHeight;
+    const clampY = (y) => Math.max(0, Math.min(maxY(), y));
+    const indexAt = (list, y) => { let idx = 0; list.forEach((st, i) => { if (st.top <= y + 2) idx = i; }); return idx; };
+    // Where one step in a direction lands, starting from section-rest position `from`.
+    const targetFor = (dir, from) => {
+      const list = stops(); const i = indexAt(list, from); const cur = list[i]; const vh = viewH();
+      if (dir === 0) {
+        // no clear direction: rest on the nearer edge
+        const nxt = list[i + 1];
+        if (cur.h > vh + 4 && from <= cur.top + cur.h - vh + 4) return from; // reading inside a tall section
+        return nxt && from - cur.top > (nxt.top - cur.top) / 2 ? nxt.top : cur.top;
       }
-      if (dir < 0 && y > cur.top + 4) {
-        busyUntil = performance.now() + 650;
-        window.scrollTo({ top: Math.max(cur.top, y - Math.round(vh * 0.85)), behavior });
-        return true;
-      }
+      if (dir > 0 && cur.h > vh + 4 && from + vh < cur.top + cur.h - 4) return Math.min(cur.top + cur.h - vh, from + Math.round(vh * 0.85));
+      if (dir < 0 && from > cur.top + 4) return Math.max(cur.top, from - Math.round(vh * 0.85));
       const next = list[Math.min(list.length - 1, Math.max(0, i + dir))];
-      if (!next || next === cur) return true;
-      busyUntil = performance.now() + 650;
-      window.scrollTo({ top: next.top, behavior });
-      return true;
+      return next ? next.top : cur.top;
     };
-    const inOverlay = (t) => t && t.closest && t.closest('.sheet, .sheet-backdrop, [role="dialog"]');
+
+    // Critically damped spring on the scroll position (damping 1.0, response 0.5s).
+    let raf = 0; let pos = window.scrollY; let vel = 0; let goal = pos; let last = 0;
+    const stop = () => { cancelAnimationFrame(raf); raf = 0; };
+    const springTo = (target, v0 = 0) => {
+      goal = clampY(target);
+      if (still) { stop(); window.scrollTo(0, goal); return; }
+      if (!raf) { pos = window.scrollY; vel = v0; last = performance.now(); } else if (v0) vel = v0;
+      const w = (2 * Math.PI) / 0.5;
+      // keep the handed-off speed below what would carry the page past the section (no catapult, no bounce back)
+      const room = goal - pos; vel = Math.sign(vel) === Math.sign(room) ? Math.sign(vel) * Math.min(Math.abs(vel), w * Math.abs(room)) : 0;
+      const step = (now) => {
+        // real time, in small fixed steps, so slow frames never slow the glide down
+        let dt = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = Math.max(last, now);
+        while (dt > 0) {
+          const h = Math.min(dt, 1 / 240); dt -= h;
+          const acc = -w * w * (pos - goal) - 2 * w * vel; // critically damped
+          vel += acc * h; pos += vel * h;
+        }
+        if (Math.abs(pos - goal) < 0.5 && Math.abs(vel) < 8) { window.scrollTo(0, goal); raf = 0; return; }
+        window.scrollTo(0, pos);
+        raf = requestAnimationFrame(step);
+      };
+      cancelAnimationFrame(raf); raf = requestAnimationFrame(step);
+    };
+    const restFrom = () => (raf ? goal : window.scrollY); // during a glide, steps count from where it is going
+
+    const inOverlay = (t) => t && t.closest && t.closest('.sheet, .sheet-backdrop, [role="dialog"], input, textarea, select');
+
+    // Wheel and trackpad: one notch or one flick = one step; the trailing events of the same flick are swallowed.
+    let lastWheel = 0; let wheelLock = 0;
     const onWheel = (e) => {
       if (inOverlay(e.target) || e.ctrlKey || Math.abs(e.deltaY) < 2) return;
-      const now = performance.now();
-      const quiet = now - lastWheel > 220; lastWheel = now;
-      if (now < busyUntil || !quiet) { // still gliding, or the tail of the same flick (trackpads keep sending)
-        e.preventDefault();
-        return;
-      }
-      if (go(e.deltaY > 0 ? 1 : -1)) e.preventDefault();
+      e.preventDefault();
+      const now = performance.now(); const quiet = now - lastWheel > 200; lastWheel = now;
+      if (!quiet || now < wheelLock) return;
+      wheelLock = now + 450;
+      springTo(targetFor(e.deltaY > 0 ? 1 : -1, restFrom()));
     };
-    const onTouchStart = (e) => { if (!inOverlay(e.target)) { touchY = e.touches[0].clientY; touchT = performance.now(); touchFrom = window.scrollY; } };
-    const onTouchEnd = (e) => {
-      if (touchY == null) return;
-      const dy = touchY - (e.changedTouches[0]?.clientY ?? touchY); touchY = null;
-      if (Math.abs(dy) < 30 || performance.now() < busyUntil) return;
-      // wait for the finger's own momentum to settle a moment, then glide to the section
-      const from = touchFrom;
-      setTimeout(() => go(dy > 0 ? 1 : -1, from), 60);
+
+    // Touch: track 1:1, keep a short history for release speed.
+    let tStart = null; let startScroll = 0; let axis = null; let hist = [];
+    const onTouchStart = (e) => {
+      if (e.touches.length !== 1 || inOverlay(e.target)) { tStart = null; return; }
+      stop(); // grab the page mid-glide
+      const t = e.touches[0];
+      tStart = { x: t.clientX, y: t.clientY }; startScroll = window.scrollY; axis = null;
+      hist = [{ y: t.clientY, t: performance.now() }];
     };
-    // After any scroll comes to rest between two sections (a drag, the scrollbar, a key),
-    // glide to the nearer one, unless the reader is inside a tall section.
+    const onTouchMove = (e) => {
+      if (!tStart) return;
+      const t = e.touches[0]; const dx = t.clientX - tStart.x; const dy = t.clientY - tStart.y;
+      if (!axis) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; axis = Math.abs(dy) >= Math.abs(dx) ? 'y' : 'x'; }
+      if (axis !== 'y') return;
+      e.preventDefault(); // no browser momentum: the page is ours until it settles
+      window.scrollTo(0, clampY(startScroll - dy));
+      hist.push({ y: t.clientY, t: performance.now() }); if (hist.length > 6) hist.shift();
+    };
+    const onTouchEnd = () => {
+      if (!tStart) return;
+      const moved = axis === 'y'; tStart = null;
+      if (!moved) return; // a tap
+      const a = hist[0]; const b = hist[hist.length - 1];
+      const fingerV = b.t > a.t && performance.now() - b.t < 120 ? ((b.y - a.y) / (b.t - a.t)) * 1000 : 0; // px/s, finger
+      const scrollV = -fingerV;
+      const dist = window.scrollY - startScroll;
+      // Momentum projection (decelerationRate 0.99): where would this throw come to rest?
+      const projected = dist + (scrollV / 1000) * 0.99 / (1 - 0.99);
+      const vh = viewH();
+      const dir = Math.abs(projected) > vh * 0.25 || Math.abs(scrollV) > 450 ? Math.sign(projected || scrollV) : 0;
+      let target = targetFor(dir, dir ? startScroll : window.scrollY);
+      if (dir && Math.sign(target - window.scrollY) === -dir) target = targetFor(dir, window.scrollY); // never glide backwards
+      springTo(target, scrollV);
+    };
+
+    // Keyboard, scrollbar or a resize leaving the page between sections: settle onto the nearer one.
     let idle = 0;
     const onScroll = () => {
+      if (raf || tStart) return;
       clearTimeout(idle);
       idle = setTimeout(() => {
-        if (performance.now() < busyUntil || touchY != null) return;
-        const list = stops(); const y = window.scrollY;
-        const vh = window.innerHeight - BAR - (window.innerWidth < 768 ? 60 : 0);
-        const i = currentIndex(list); const cur = list[i]; const nxt = list[i + 1];
-        if (cur.h > vh + 4 && y <= cur.top + cur.h - vh + 4) return; // resting inside a tall section
-        const target = nxt && (y - cur.top) > (nxt.top - cur.top) / 2 ? nxt : cur;
-        if (Math.abs(target.top - y) > 3 && (y + window.innerHeight) < document.documentElement.scrollHeight - 2) {
-          busyUntil = performance.now() + 650;
-          window.scrollTo({ top: target.top, behavior: reducedMotion() ? 'auto' : 'smooth' });
-        }
-      }, 180);
+        if (raf || tStart) return;
+        const y = window.scrollY; const t = targetFor(0, y);
+        if (Math.abs(t - y) > 3 && y < maxY() - 2) springTo(t);
+      }, 200);
     };
     window.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
     window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
-      clearTimeout(idle);
-      window.removeEventListener('scroll', onScroll);
+      stop(); clearTimeout(idle);
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
+      window.removeEventListener('scroll', onScroll);
     };
   }, [tab]);
 
