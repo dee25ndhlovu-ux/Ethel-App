@@ -871,7 +871,7 @@ const blankDraft = (code = '') => ({
   price: '',
   reorder_level: '5',
   boxes: '1',
-  quick_tile: null, // null = automatic: on only when the product has no barcode at all
+  quick_tile: false,
 });
 
 /* ---------- motion helpers ---------- */
@@ -1436,7 +1436,16 @@ export default function InventoryManagementSystem() {
     .sort((a, b) => a.shelf_stock - b.shelf_stock)
     .map((p) => ({ p, text: p.shelf_stock < 1 ? 'Sold out. Order more.' : `Only ${p.shelf_stock} left. Order more.` })), [products]);
 
-  const tiles = useMemo(() => products.filter((p) => p.quick_tile || !p.item_barcode).sort((a, b) => a.name.localeCompare(b.name)), [products]);
+  // Every product can be sold by tapping. Best sellers of the last 7 days (up to this morning, so the order
+  // stays put while people tap during the day) come first; sold-out products go to the bottom.
+  const tiles = useMemo(() => {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const to = today.getTime(); const from = to - 7 * 86400000;
+    const sold = new Map();
+    for (const t of transactions) if (t.type === 'SALE' && t.t >= from && t.t < to) sold.set(t.product_id, (sold.get(t.product_id) || 0) + t.qty);
+    return [...products].sort((a, b) => ((a.shelf_stock < 1) - (b.shelf_stock < 1))
+      || ((sold.get(b.id) || 0) - (sold.get(a.id) || 0)) || a.name.localeCompare(b.name));
+  }, [products, transactions]);
 
   // The latest time each thing happened to each product: box received, put on shelf, sold, written off.
   const lastAt = useMemo(() => {
@@ -1658,7 +1667,7 @@ export default function InventoryManagementSystem() {
       id: newId('p'), name, box_barcode: boxCode, item_barcode: itemCode, units_per_box: per,
       bulk_buying_price: cost, unit_selling_price: price, reorder_level: reorder,
       shelf_stock: units, storeroom_stock: 0,
-      quick_tile: Boolean(itemCode) && d.quick_tile === true, // goods with no piece barcode are always on Sell
+      quick_tile: false, // (no longer used: every product is on Sell)
     });
     commit(`adding ${name}`, [...products, product],
       units > 0 ? [mkTx('DELIVERY', product, units, { cost: boxes * cost, note: `first delivery: ${plural(boxes, isBox ? 'box' : 'unit', isBox ? 'boxes' : 'units')}` })] : []);
@@ -1727,12 +1736,10 @@ export default function InventoryManagementSystem() {
     }
     setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, [field]: code } : x)));
     const what = field === 'box_barcode' ? 'box' : 'piece';
-    log('link', code ? `${p.name}: ${what} barcode set to ${code}.` : `${p.name}: ${what} barcode removed.${field === 'item_barcode' ? ' It now has its own button on Sell.' : ''}`, 'Screen');
+    log('link', code ? `${p.name}: ${what} barcode set to ${code}.` : `${p.name}: ${what} barcode removed.`, 'Screen');
     return null;
   };
 
-  const toggleTile = (p) =>
-    setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, quick_tile: !x.quick_tile } : x)));
 
   const deleteProduct = (p) => {
     if (armed !== `del:${p.id}`) { setArmed(`del:${p.id}`); return; }
@@ -1990,10 +1997,10 @@ export default function InventoryManagementSystem() {
               <h2 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">Sell</h2>
               <p className="mt-1 text-slate-600">Tap a product to sell one, or scan it.</p>
             </div>
-            {tiles.length > 0 && renderSellList()}
+            {renderSellList(tiles.slice(0, 6))}
             <div className="-ml-2">
               <button type="button" onClick={() => setTab('till')} className={`${btn.base} ${btn.text} text-base`}>
-                <Icon name="scan" />Scan to sell
+                <Icon name="scan" />{tiles.length > 6 ? `See all ${tiles.length} products` : 'Scan to sell'}
               </button>
             </div>
           </section>
@@ -2077,7 +2084,7 @@ export default function InventoryManagementSystem() {
   };
 
   const renderSellList = (list = tiles, after) => (
-    <div className="grid gap-x-12 sm:grid-cols-2">
+    <div className="grid gap-x-12 sm:grid-cols-2 xl:grid-cols-3">
       {list.map((p) => {
         const st = statusOf(p);
         const empty = p.shelf_stock < 1;
@@ -2100,7 +2107,10 @@ export default function InventoryManagementSystem() {
     if (products.length === 0) return renderEmptyShop();
     const q = sellSearch.trim().toLowerCase();
     const byName = (a, b) => a.name.localeCompare(b.name);
-    const found = q ? products.filter((p) => p.name.toLowerCase().includes(q)).sort(byName) : linkCode ? [...products].sort(byName) : null;
+    // Each word typed must start a word of the name: "co" finds Coke and Cooking oil, not Scones.
+    const words = q.split(/\s+/).filter(Boolean);
+    const matches = (p) => { const nw = p.name.toLowerCase().split(/[\s\-/(),.]+/); return words.every((w) => nw.some((x) => x.startsWith(w))); };
+    const found = q ? tiles.filter(matches) : linkCode ? [...products].sort(byName) : null;
     const done = () => { setSellSearch(''); focusScanner(); };
     // Enter in the name box: a scanner gun that typed here still sells; one match by name sells too.
     const submit = (e) => {
@@ -2116,14 +2126,12 @@ export default function InventoryManagementSystem() {
           <label htmlFor="ims-sell-find" className="sr-only">Find a product by name</label>
           <input id="ims-sell-find" type="search" value={sellSearch} onChange={(e) => setSellSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Escape') done(); }}
-            placeholder={linkCode ? 'Find the product by name' : 'No barcode? Find it by name'} autoComplete="off" enterKeyHint="go"
+            placeholder="Find a product by name" autoComplete="off" enterKeyHint="go"
             className="w11-input h-11 w-full px-4 text-base sm:max-w-sm sm:text-sm md:h-9" />
         </form>
         {found ? (
           found.length ? renderSellList(found, done) : <p className="py-4 text-slate-500">No product is called that. Check the spelling, or set it up under Add products.</p>
-        ) : tiles.length ? renderSellList() : (
-          <p className="text-slate-500">Everything here has a barcode, so scan it to sell. Goods without a barcode appear here as buttons.</p>
-        )}
+        ) : renderSellList()}
       </section>
     );
   };
@@ -2175,7 +2183,7 @@ export default function InventoryManagementSystem() {
             </>
           )}
           <Field label={isBox ? 'Barcode on one piece' : 'Barcode'} htmlFor="ims-item_barcode" error={draftErrors.item_barcode}
-            hint="Leave it empty if it has none. It then gets its own button on Sell.">
+            hint="Leave it empty if it has none. It can always be sold by tapping it on Sell.">
             <input id="ims-item_barcode" value={d.item_barcode} onChange={set('item_barcode')} className={`${inputCls(draftErrors.item_barcode)} tabular-nums`} autoComplete="off" inputMode="numeric" />
           </Field>
           <Field label={isBox ? 'You pay for a box ($)' : 'You pay for one ($)'} htmlFor="ims-bulk_cost" error={draftErrors.bulk_cost}>
@@ -2204,14 +2212,6 @@ export default function InventoryManagementSystem() {
               <Field label="Warn me when stock is below" htmlFor="ims-reorder_level" error={draftErrors.reorder_level}>
                 <input id="ims-reorder_level" type="number" min="0" step="1" inputMode="numeric" value={d.reorder_level} onChange={set('reorder_level')} className={inputCls(draftErrors.reorder_level)} />
               </Field>
-              {d.item_barcode.trim() !== '' && (
-                <label className="flex items-center gap-3 sm:col-span-2">
-                  <input type="checkbox" className="h-5 w-5 accent-blue-600"
-                    checked={d.quick_tile === true}
-                    onChange={(e) => setDraft({ ...d, quick_tile: e.target.checked })} />
-                  <span className="text-sm">Also give it a button on Sell</span>
-                </label>
-              )}
             </div>
           </details>
 
@@ -2340,16 +2340,6 @@ export default function InventoryManagementSystem() {
                   className="h-10 w-20 rounded-lg border border-slate-300 bg-white/10 px-2 text-right text-base tabular-nums outline-none focus:border-link focus:ring-2 focus:ring-white/20" />
               </dd>
             </div>
-            {!p.item_barcode ? row('Button on Sell', 'Always, it has no barcode') : <div className="flex items-center justify-between gap-4 py-3">
-              <dt className="text-slate-500">Button on Sell</dt>
-              <dd>
-                <button type="button" role="switch" aria-checked={p.quick_tile} onClick={() => toggleTile(p)}
-                  className={`relative h-7 w-12 rounded-full transition ${p.quick_tile ? 'bg-link' : 'bg-white/25'}`}>
-                  <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${p.quick_tile ? 'left-6' : 'left-1'}`} />
-                  <span className="sr-only">Show a tap button on Sell</span>
-                </button>
-              </dd>
-            </div>}
           </dl>
           {isOwner && (
             <div className="mt-3 grid gap-4 sm:grid-cols-2">
