@@ -343,6 +343,25 @@ function Field({ label, hint, error, children, htmlFor }) {
   );
 }
 
+// A barcode that can be added, changed or cleared after setup. Saves on Enter or when you leave the field.
+function CodeField({ id, label, value, onSave }) {
+  const [text, setText] = useState(value);
+  const [error, setError] = useState('');
+  useEffect(() => { setText(value); setError(''); }, [value]);
+  const save = () => {
+    if (text.trim() === value) { setText(value); setError(''); return; }
+    const problem = onSave(text.trim());
+    setError(problem || '');
+  };
+  return (
+    <Field label={label} htmlFor={id} error={error} hint={value ? 'Clear it if this barcode is wrong.' : 'None yet. Type or scan it here if it has one.'}>
+      <input id={id} value={text} onChange={(e) => { setText(e.target.value); if (error) setError(''); }}
+        onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }}
+        className={`${inputCls(error)} tabular-nums`} autoComplete="off" inputMode="numeric" placeholder="No barcode" />
+    </Field>
+  );
+}
+
 const inputCls = (bad) =>
   `w11-input w-full px-3 py-2.5 text-base sm:text-sm ${bad ? 'is-bad' : ''}`;
 
@@ -691,6 +710,7 @@ export default function InventoryManagementSystem() {
   const [writeOff, setWriteOff] = useState(null);
   const [undoStack, setUndoStack] = useState([]);
   const [search, setSearch] = useState('');
+  const [sellSearch, setSellSearch] = useState('');
   const [lowOnly, setLowOnly] = useState(false);
   const [armed, setArmed] = useState(null); // two-tap confirmation key
   const [detailId, setDetailId] = useState(null); // product sheet with the full numbers
@@ -1008,7 +1028,7 @@ export default function InventoryManagementSystem() {
       return { p, text: `Only ${p.shelf_stock} left. Order more.`, act: null };
     }), [products]);
 
-  const tiles = useMemo(() => products.filter((p) => p.quick_tile).sort((a, b) => a.name.localeCompare(b.name)), [products]);
+  const tiles = useMemo(() => products.filter((p) => p.quick_tile || !p.item_barcode).sort((a, b) => a.name.localeCompare(b.name)), [products]);
   const pendingProduct = products.find((p) => p.id === pendingLinkId) || null;
 
   // The latest time each thing happened to each product: box received, put on shelf, sold, written off.
@@ -1100,7 +1120,7 @@ export default function InventoryManagementSystem() {
     signal('sale');
   };
 
-  const moveToShelf = (p, source, linkCode = null) => {
+  const moveToShelf = (p, source, linkCode = null, noCode = false) => {
     const qty = Math.min(p.units_per_box, p.storeroom_stock);
     commit(linkCode ? `linking and unpacking ${p.name}` : `unpacking ${p.name}`,
       products.map((x) => (x.id === p.id ? {
@@ -1108,6 +1128,7 @@ export default function InventoryManagementSystem() {
         storeroom_stock: x.storeroom_stock - qty,
         shelf_stock: x.shelf_stock + qty,
         item_barcode: linkCode || x.item_barcode,
+        quick_tile: noCode ? true : x.quick_tile,
       } : x)),
       [mkTx('MOVE', p, qty, { note: linkCode ? `packet barcode ${linkCode} linked` : 'storeroom → shelf' })]);
     if (linkCode) log('link', `Linked packet barcode ${linkCode} to ${p.name}. Scanning it now sells 1.`, source);
@@ -1125,7 +1146,7 @@ export default function InventoryManagementSystem() {
     if (!p.item_barcode && !p.quick_tile) {
       setPendingLinkId(p.id);
       chirp('notice');
-      log('info', `Scan one packet of ${p.name} to link its barcode, or choose “Move without barcode”.`, source);
+      log('info', `Scan one piece of ${p.name} to link its barcode, or choose “It has no barcode”.`, source);
       focusScanner();
       return;
     }
@@ -1242,7 +1263,8 @@ export default function InventoryManagementSystem() {
       id: newId('p'), name, box_barcode: boxCode, item_barcode: itemCode, units_per_box: per,
       bulk_buying_price: cost, unit_selling_price: price, reorder_level: reorder,
       storeroom_stock: toShelf ? 0 : units, shelf_stock: toShelf ? units : 0,
-      quick_tile: d.quick_tile === null ? !itemCode && !boxCode : d.quick_tile,
+      // No barcode at all: never ask to link one. A box barcode only: ask once, when the first box is opened.
+      quick_tile: itemCode ? d.quick_tile === true : !boxCode,
     });
     commit(`adding ${name}`, [...products, product],
       units > 0 ? [mkTx('DELIVERY', product, units, { cost: boxes * cost, note: `first delivery: ${plural(boxes, isBox ? 'box' : 'unit', isBox ? 'boxes' : 'units')}` })] : []);
@@ -1283,6 +1305,18 @@ export default function InventoryManagementSystem() {
 
   const setReorder = (p, value) =>
     setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, reorder_level: Math.max(0, toInt(value, 0)) } : x)));
+
+  const saveCode = (p, field, code) => {
+    if (code) {
+      const owner = products.find((x) => x.id !== p.id && (x.box_barcode === code || x.item_barcode === code));
+      if (owner) return `Already used by ${owner.name}.`;
+      if ((field === 'box_barcode' ? p.item_barcode : p.box_barcode) === code) return 'The box and one piece need different barcodes.';
+    }
+    setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, [field]: code } : x)));
+    const what = field === 'box_barcode' ? 'box' : 'piece';
+    log('link', code ? `${p.name}: ${what} barcode set to ${code}.` : `${p.name}: ${what} barcode removed.${field === 'item_barcode' ? ' It now has its own button on Sell.' : ''}`, 'Screen');
+    return null;
+  };
 
   const toggleTile = (p) =>
     setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, quick_tile: !x.quick_tile } : x)));
@@ -1402,7 +1436,7 @@ export default function InventoryManagementSystem() {
           {linking ? (
             <>
               <span className="text-amber-800">Opening a box of {pendingProduct.name}. First packet scan links it for good.</span>
-              <button type="button" onClick={() => moveToShelf(pendingProduct, 'Screen')} className="font-semibold text-amber-900 underline underline-offset-2">Move without barcode</button>
+              <button type="button" onClick={() => { moveToShelf(pendingProduct, 'Screen', null, true); log('info', `${pendingProduct.name} has no barcode, so it now has its own button on Sell.`, 'Screen'); }} className="font-semibold text-amber-900 underline underline-offset-2">It has no barcode</button>
               <button type="button" onClick={() => setPendingLinkId(null)} className="text-amber-800 underline underline-offset-2">Cancel</button>
             </>
           ) : unknownCode ? (
@@ -1653,13 +1687,13 @@ export default function InventoryManagementSystem() {
     );
   };
 
-  const renderSellList = () => (
+  const renderSellList = (list = tiles, after) => (
     <div className="grid gap-x-12 sm:grid-cols-2">
-      {tiles.map((p) => {
+      {list.map((p) => {
         const st = statusOf(p);
         const empty = p.shelf_stock < 1;
         return (
-          <button key={p.id} type="button" onClick={() => sellOne(p, 'Till button')} aria-label={`Sell one ${p.name}, ${fmt(p.unit_selling_price)}`}
+          <button key={p.id} type="button" onClick={() => { sellOne(p, 'Till button'); if (after) after(); }} aria-label={`Sell one ${p.name}, ${fmt(p.unit_selling_price)}`}
             data-reveal className="sell-row flex min-h-[64px] items-center gap-4 py-2 text-left">
             <span className="min-w-0 flex-1">
               <span className={`block text-[17px] font-semibold leading-snug ${empty ? 'text-slate-500' : 'text-slate-900'}`}>{p.name}</span>
@@ -1674,10 +1708,33 @@ export default function InventoryManagementSystem() {
 
   const renderTill = () => {
     if (products.length === 0) return renderEmptyShop();
-    if (tiles.length === 0) {
-      return <p className="text-slate-500">Scan an item to sell it. Goods without a barcode can get a button here: open them under Add products, My products, and turn on Till button.</p>;
-    }
-    return <section aria-label="Tap to sell">{renderSellList()}</section>;
+    const q = sellSearch.trim().toLowerCase();
+    const found = q ? products.filter((p) => p.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name)) : null;
+    const done = () => { setSellSearch(''); focusScanner(); };
+    // Enter in the name box: a scanner gun that typed here still sells; one match by name sells too.
+    const submit = (e) => {
+      e.preventDefault();
+      const text = sellSearch.trim();
+      if (!text) return;
+      if (products.some((p) => p.item_barcode === text || p.box_barcode === text)) { handleScan(text, 'Scanner'); done(); return; }
+      if (found && found.length === 1) { sellOne(found[0], 'Name search'); done(); }
+    };
+    return (
+      <section aria-label="Tap to sell" className="space-y-3">
+        <form onSubmit={submit} role="search">
+          <label htmlFor="ims-sell-find" className="sr-only">Find a product by name</label>
+          <input id="ims-sell-find" type="search" value={sellSearch} onChange={(e) => setSellSearch(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') done(); }}
+            placeholder="No barcode? Find it by name" autoComplete="off" enterKeyHint="go"
+            className="w11-input h-11 w-full px-4 text-base sm:max-w-sm sm:text-sm md:h-9" />
+        </form>
+        {found ? (
+          found.length ? renderSellList(found, done) : <p className="py-4 text-slate-500">No product is called that. Check the spelling, or set it up under Add products.</p>
+        ) : tiles.length ? renderSellList() : (
+          <p className="text-slate-500">Everything here has a barcode, so scan it to sell. Goods without a barcode appear here as buttons.</p>
+        )}
+      </section>
+    );
   };
 
   const renderDelivery = () => {
@@ -1722,7 +1779,7 @@ export default function InventoryManagementSystem() {
               <Field label="Pieces in a box" htmlFor="ims-units_per_box" error={draftErrors.units_per_box}>
                 <input id="ims-units_per_box" type="number" min="1" step="1" inputMode="numeric" value={d.units_per_box} onChange={set('units_per_box')} className={inputCls(draftErrors.units_per_box)} />
               </Field>
-              <Field label="Barcode on the box" htmlFor="ims-box_barcode" error={draftErrors.box_barcode}>
+              <Field label="Barcode on the box" htmlFor="ims-box_barcode" error={draftErrors.box_barcode} hint="Leave it empty if the box has none.">
                 <input id="ims-box_barcode" value={d.box_barcode} onChange={set('box_barcode')} className={`${inputCls(draftErrors.box_barcode)} tabular-nums`} autoComplete="off" inputMode="numeric" />
               </Field>
             </>
@@ -1751,7 +1808,7 @@ export default function InventoryManagementSystem() {
             </summary>
             <div className="mt-3 grid gap-5 sm:grid-cols-2">
               <Field label={isBox ? 'Barcode on one piece' : 'Barcode on the item'} htmlFor="ims-item_barcode" error={draftErrors.item_barcode}
-                hint={isBox ? 'Leave it empty. It is linked when you open the first box.' : 'Optional.'}>
+                hint={isBox ? 'Leave it empty. You link it when you open the first box, or say it has none.' : 'Leave it empty if it has none. It gets its own button on Sell.'}>
                 <input id="ims-item_barcode" value={d.item_barcode} onChange={set('item_barcode')} className={`${inputCls(draftErrors.item_barcode)} tabular-nums`} autoComplete="off" inputMode="numeric" />
               </Field>
               <Field label="Warn me when the shelf has fewer than" htmlFor="ims-reorder_level" error={draftErrors.reorder_level}>
@@ -1763,12 +1820,14 @@ export default function InventoryManagementSystem() {
                   <option value="shelf">Straight on the shelf</option>
                 </select>
               </Field>
-              <label className="flex items-center gap-3 sm:col-span-2">
-                <input type="checkbox" className="h-5 w-5 accent-blue-600"
-                  checked={d.quick_tile === null ? !d.item_barcode.trim() && !(isBox && d.box_barcode.trim()) : d.quick_tile}
-                  onChange={(e) => setDraft({ ...d, quick_tile: e.target.checked })} />
-                <span className="text-sm">Show a button for it on Sell (for goods sold without scanning)</span>
-              </label>
+              {d.item_barcode.trim() !== '' && (
+                <label className="flex items-center gap-3 sm:col-span-2">
+                  <input type="checkbox" className="h-5 w-5 accent-blue-600"
+                    checked={d.quick_tile === true}
+                    onChange={(e) => setDraft({ ...d, quick_tile: e.target.checked })} />
+                  <span className="text-sm">Also give it a button on Sell</span>
+                </label>
+              )}
             </div>
           </details>
 
@@ -1923,17 +1982,21 @@ export default function InventoryManagementSystem() {
                   className="h-10 w-20 rounded-lg border border-slate-300 bg-white/10 px-2 text-right text-base tabular-nums outline-none focus:border-link focus:ring-2 focus:ring-white/20" />
               </dd>
             </div>
-            <div className="flex items-center justify-between gap-4 py-3">
-              <dt className="text-slate-500">Till button</dt>
+            {!p.item_barcode ? row('Button on Sell', 'Always, it has no barcode') : <div className="flex items-center justify-between gap-4 py-3">
+              <dt className="text-slate-500">Button on Sell</dt>
               <dd>
                 <button type="button" role="switch" aria-checked={p.quick_tile} onClick={() => toggleTile(p)}
                   className={`relative h-7 w-12 rounded-full transition ${p.quick_tile ? 'bg-link' : 'bg-white/25'}`}>
                   <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${p.quick_tile ? 'left-6' : 'left-1'}`} />
-                  <span className="sr-only">Show a tap button on the till</span>
+                  <span className="sr-only">Show a tap button on Sell</span>
                 </button>
               </dd>
-            </div>
+            </div>}
           </dl>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            {(p.units_per_box > 1 || p.box_barcode) && <CodeField id="pd-box-code" label="Barcode on the box" value={p.box_barcode} onSave={(c) => saveCode(p, 'box_barcode', c)} />}
+            <CodeField id="pd-item-code" label={p.units_per_box > 1 ? 'Barcode on one piece' : 'Barcode'} value={p.item_barcode} onSave={(c) => saveCode(p, 'item_barcode', c)} />
+          </div>
           {(() => {
             const hist = transactions.filter((t) => t.product_id === p.id).slice(0, 30);
             if (!hist.length) return null;
@@ -1952,9 +2015,6 @@ export default function InventoryManagementSystem() {
               </div>
             );
           })()}
-          {(p.box_barcode || p.item_barcode) && (
-            <p className="mt-1 font-mono text-xs text-slate-500">{[p.box_barcode && `box ${p.box_barcode}`, p.item_barcode && `packet ${p.item_barcode}`].filter(Boolean).join(' · ')}</p>
-          )}
           <div className="mt-5 grid gap-2">
             <button type="button" disabled={p.storeroom_stock < 1} onClick={() => { setDetailId(null); openBox(p); }} className={`${btn.base} ${btn.primary}`}>
               {p.storeroom_stock < 1 ? 'Nothing in the storeroom' : p.units_per_box > 1 ? 'Open a box onto the shelf' : 'Move one to the shelf'}
