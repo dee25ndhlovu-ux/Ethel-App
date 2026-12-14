@@ -2234,7 +2234,7 @@ export default function InventoryManagementSystem() {
         <form onSubmit={submitDraft} noValidate className="grid gap-5 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <Field label="Name" htmlFor="ims-name" error={draftErrors.name}>
-              <input id="ims-name" ref={draftNameRef} value={d.name} onChange={set('name')} className={inputCls(draftErrors.name)} placeholder="e.g. Maputi 50g" autoComplete="off" />
+              <input id="ims-name" ref={draftNameRef} value={d.name} onChange={set('name')} className={inputCls(draftErrors.name)} autoComplete="off" />
             </Field>
           </div>
 
