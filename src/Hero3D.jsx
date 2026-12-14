@@ -14,7 +14,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
   the loop stops drawing when the hero is scrolled away or the tab is hidden.
 */
 
-const COLORS = ['#0078d4', '#2a9cff', '#2a9cff', '#0050a8']; // same order as the flat logo
+const COLORS = ['#c6f432', '#9fd11a', '#9fd11a', '#2b3a0a']; // same order as the flat logo
 const GAP = 1.1; // centre-to-centre distance; leaves a small seam like the logo
 
 function makeSpring(x) { return { x, v: 0 }; }
@@ -28,7 +28,7 @@ function shadowTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
   const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  r.addColorStop(0, 'rgba(0,8,30,0.85)'); r.addColorStop(0.55, 'rgba(0,8,30,0.35)'); r.addColorStop(1, 'rgba(0,8,30,0)');
+  r.addColorStop(0, 'rgba(15,23,42,0.35)'); r.addColorStop(0.55, 'rgba(15,23,42,0.12)'); r.addColorStop(1, 'rgba(15,23,42,0)');
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
@@ -64,10 +64,10 @@ export default function Hero3D({ className = '' }) {
     camera.position.set(0, 0, 10);
 
     // Sunset key from the right like the light on the peak, cool sky fill from the left.
-    const sun = new THREE.DirectionalLight('#e3efff', 1.5); sun.position.set(5, 3, 3); scene.add(sun);
-    const sky = new THREE.DirectionalLight('#4f8dff', 0.7); sky.position.set(-5, -1, 4); scene.add(sky);
-    const rim = new THREE.DirectionalLight('#8fd3ff', 2.6); rim.position.set(3, 4, -6); scene.add(rim); // cool edge, lit by the bloom
-    scene.add(new THREE.HemisphereLight('#2a4f9e', '#020c2a', 0.35));
+    const sun = new THREE.DirectionalLight('#ffffff', 1.6); sun.position.set(5, 3, 3); scene.add(sun);
+    const sky = new THREE.DirectionalLight('#f7fee7', 0.6); sky.position.set(-5, -1, 4); scene.add(sky);
+    const rim = new THREE.DirectionalLight('#ecfccb', 1.6); rim.position.set(3, 4, -6); scene.add(rim); // cool edge, lit by the bloom
+    scene.add(new THREE.HemisphereLight('#ffffff', '#d9f99d', 0.9));
 
     const rig = new THREE.Group(); // pointer tilt + sway
     const logo = new THREE.Group(); // landing pulse + scroll

@@ -2,137 +2,174 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Windows 11 dark theme floating on a soft blue bloom, drawn for Octavious. */
+/* Apple-style glass on white: frosted panels over soft lime light. */
 :root {
-  color-scheme: dark;
-  --acc: #4cc2ff;
-  --link: #8fd3ff;
-  --stroke: rgba(255, 255, 255, 0.09);
-  --stroke-strong: rgba(255, 255, 255, 0.5);
+  color-scheme: light;
+  --acc: #c6f432;          /* lime: fills (main buttons, chosen item, badges) with dark text on top */
+  --acc-hover: #b8e81f;
+  --acc-ink: #1a2605;      /* text on lime */
+  --link: #3f6212;         /* lime-olive for text links: readable on white */
+  --ink: #0f172a;
+  --glass: rgba(255, 255, 255, 0.55);
+  --glass-strong: rgba(255, 255, 255, 0.78);
+  --glass-edge: rgba(255, 255, 255, 0.85);
+  --glass-line: rgba(15, 23, 42, 0.07);
+  --glass-shadow: 0 1px 1px rgba(15, 23, 42, 0.04), 0 12px 40px rgba(15, 23, 42, 0.08);
   /* Motion tokens (animate skill): strong ease-out for UI, ease-in-out for on-screen moves, iOS drawer curve. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 html, body { overflow-x: clip; } /* nothing (like the 3D boxes) may widen the page past the screen */
-html { background: #040a1c; min-height: 100%; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
-body { font-size: 16px; line-height: 1.5; font-feature-settings: 'tnum' 0; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+html { background: #fbfbf8; min-height: 100%; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+body { font-size: 16px; line-height: 1.5; color: var(--ink); font-feature-settings: 'tnum' 0; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
 h1, h2, h3 { text-wrap: balance; }
 p { text-wrap: pretty; }
-::selection { background: #4cc2ff; color: #001a33; }
-input, textarea { caret-color: #4cc2ff; }
-:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 4px; }
-* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.35) transparent; }
+::selection { background: var(--acc); color: var(--acc-ink); }
+input, textarea { caret-color: #4d7c0f; }
+:focus-visible { outline: 2px solid #1a2605; outline-offset: 2px; border-radius: 6px; }
+* { scrollbar-width: thin; scrollbar-color: rgba(15, 23, 42, 0.25) transparent; }
 .tabular-nums { font-variant-numeric: tabular-nums; }
 
 @layer components {
-  /* The bloom wallpaper sits behind the whole site. */
-  /* Outer layer drifts with the scroll (parallax); it runs 20vh taller so the drift never shows an edge.
-     Inner layer settles from a slow zoom when the app opens. */
+  /* Behind everything: white, with a few large, very soft lime lights the glass picks up.
+     The outer layer drifts with the scroll (parallax); it runs 20vh taller so the drift never shows an edge. */
   .app-photo {
     position: fixed; inset: 0 0 -20vh 0; z-index: -2; pointer-events: none; overflow: hidden;
-    background: #040a1c; will-change: transform;
+    background: #fbfbf8; will-change: transform;
   }
   .app-photo-img {
     position: absolute; inset: 0;
-    background: #040a1c url('/bloom.jpg') 72% 62% / cover no-repeat;
+    background:
+      radial-gradient(38vmax 30vmax at 82% 18%, rgba(198, 244, 50, 0.75), rgba(198, 244, 50, 0) 70%),
+      radial-gradient(34vmax 28vmax at 8% 62%, rgba(163, 230, 53, 0.5), rgba(163, 230, 53, 0) 70%),
+      radial-gradient(30vmax 24vmax at 64% 92%, rgba(217, 249, 157, 0.6), rgba(217, 249, 157, 0) 70%),
+      radial-gradient(26vmax 22vmax at 30% 8%, rgba(186, 230, 253, 0.35), rgba(186, 230, 253, 0) 70%);
+    filter: blur(20px);
     animation: photo-settle 2.4s var(--ease-out) both;
   }
-  /* The bloom is already dark: a faint veil for the greeting, a light scrim once there is text to read.
-     The colour stays visible everywhere. */
-  .app-veil {
-    position: fixed; inset: 0; z-index: -1; pointer-events: none;
-    background: linear-gradient(to bottom, rgba(3, 8, 26, 0.35), rgba(3, 8, 26, 0) 40%, rgba(3, 8, 26, 0.2));
+  .app-veil, .app-wash { display: none; }
+
+  /* The glass material. Bigger surfaces are thicker: stronger blur and a deeper shadow. */
+  .glass {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+    border: 1px solid var(--glass-edge);
+    box-shadow: var(--glass-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   }
-  .app-wash {
-    position: fixed; inset: 0; z-index: -1; pointer-events: none;
-    background: rgba(3, 8, 26, 0.38); transition: opacity .15s linear;
-  }
+
   .w11-win { min-height: 100dvh; display: flex; flex-direction: column; }
-  /* Home's first screen: the greeting over the bloom. */
+  /* Home's first screen: the greeting over the soft light. */
   .home-hero {
     min-height: calc(100svh - 48px - 60px - 40px);
     display: flex; flex-direction: column; justify-content: space-between; gap: 32px;
-    padding-top: 3vh; text-shadow: 0 1px 16px rgba(0, 10, 50, 0.45); position: relative;
+    padding-top: 3vh; position: relative;
   }
   .w11-tbar {
     position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px;
-    height: 48px; padding: 0 8px 0 16px; padding-top: env(safe-area-inset-top); box-sizing: content-box;
-    background: rgba(4, 10, 30, 0);
+    height: 52px; padding: 0 8px 0 16px; padding-top: env(safe-area-inset-top); box-sizing: content-box;
+    background: rgba(255, 255, 255, 0);
     transition: background-color 240ms var(--ease-out);
   }
-  /* Apple-style material: clear over the photo, frosted night once content slides underneath. */
+  /* Clear at the top; frosted once content slides underneath. */
   .w11-tbar[data-scrolled='true'] {
-    background: rgba(4, 10, 30, 0.72);
-    backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
+    background: rgba(251, 251, 248, 0.6);
+    -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
   }
   .w11-side { display: none; }
+  /* The page itself is one big glass panel. */
   .w11-sheet {
-    flex: 1; padding: 20px 16px 112px; overflow-x: clip; min-width: 0;
+    flex: 1; margin: 4px 8px 0; padding: 20px 14px 120px; overflow-x: clip; min-width: 0;
+    border-radius: 28px 28px 0 0;
+    background: rgba(255, 255, 255, 0.36);
+    -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
+    border: 1px solid var(--glass-edge); border-bottom: 0;
+    box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.9) inset, 0 20px 60px rgba(15, 23, 42, 0.06);
   }
+  .w11-sheet.is-home { background: transparent; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   @media (min-width: 768px) {
-    /* One screen: the app fills the browser; menu and content share one surface. */
     .w11-win {
       min-height: 100vh;
-      display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr;
+      display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr;
     }
     .w11-tbar { grid-column: 1 / -1; }
+    /* Side menu: a floating glass rail. Narrow shows icons only; wide shows names too. */
     .w11-side {
-      display: flex; flex-direction: column; gap: 2px; padding: 8px 6px 16px;
-      position: sticky; top: 48px; align-self: start; height: calc(100vh - 48px);
-      background: transparent;
+      display: flex; flex-direction: column; gap: 2px; padding: 10px 8px;
+      position: sticky; top: 64px; z-index: 20; align-self: start; margin: 4px 0 16px 16px;
+      width: 220px; max-height: calc(100vh - 84px);
+      border-radius: 28px;
+      transition: width 320ms var(--ease-drawer);
     }
-    .home-hero { min-height: calc(100vh - 48px - 68px); padding-top: 10vh; }
-    .w11-sheet { padding: 28px clamp(20px, 3vw, 36px) 40px; }
+    .w11-side[data-narrow='true'] { width: 64px; }
+    .w11-side[data-narrow='true'] .nav-label, .w11-side[data-narrow='true'] .nav-count { display: none; }
+    .home-hero { min-height: calc(100vh - 52px - 68px); padding-top: 10vh; }
+    .w11-sheet { margin: 4px 16px 16px; padding: 28px clamp(20px, 3vw, 40px) 40px; border-radius: 28px; border-bottom: 1px solid var(--glass-edge); }
   }
   .w11-navitem {
-    position: relative; display: flex; align-items: center; gap: 14px; min-height: 40px; padding: 0 12px;
-    border-radius: 5px; font-size: 14px; color: #e3e9f3; text-align: left; z-index: 1;
+    position: relative; display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0 12px;
+    border-radius: 999px; font-size: 14px; color: #334155; text-align: left; z-index: 1; white-space: nowrap;
     transition: background-color 150ms ease, color 150ms ease, transform 160ms var(--ease-out);
   }
-  @media (hover: hover) and (pointer: fine) { .w11-navitem:hover { background: rgba(255, 255, 255, 0.08); } }
-  .w11-navitem[aria-current='page'] { color: #fff; font-weight: 600; }
-  /* One highlight slides between menu items (spatial consistency) instead of jumping. */
+  @media (hover: hover) and (pointer: fine) { .w11-navitem:hover { background: rgba(15, 23, 42, 0.05); color: var(--ink); } }
+  .w11-navitem[aria-current='page'] { color: var(--ink); font-weight: 600; }
+  /* Hover names for the narrow rail. */
+  .w11-side[data-narrow='true'] .w11-navitem[data-tip]:hover::after {
+    content: attr(data-tip); position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%);
+    padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--ink);
+    background: var(--glass-strong); border: 1px solid var(--glass-edge); box-shadow: var(--glass-shadow);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); pointer-events: none;
+  }
+  /* The chosen item: a glass pill that slides between items (spatial consistency). */
   .side-pill {
-    position: absolute; left: 6px; right: 6px; top: 8px; height: 40px; border-radius: 5px; pointer-events: none;
-    background: rgba(255, 255, 255, 0.12);
+    position: absolute; left: 8px; right: 8px; top: 10px; height: 40px; border-radius: 999px; pointer-events: none;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(255, 255, 255, 1);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(15, 23, 42, 0.08);
     transition: transform 380ms var(--ease-drawer);
   }
-  .side-pill::before {
-    content: ''; position: absolute; left: 0; top: 12px; height: 16px; width: 3px; border-radius: 2px; background: var(--acc);
-  }
-  /* No boxes: sections float straight on the photo. */
   .w11-card { background: transparent; }
   .w11-std {
-    background: rgba(255, 255, 255, 0.1); color: #fff;
-    border: 1px solid var(--stroke);
+    background: rgba(255, 255, 255, 0.7); color: var(--ink);
+    border: 1px solid var(--glass-line);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   }
-  @media (hover: hover) and (pointer: fine) { .w11-std:hover { background: rgba(255, 255, 255, 0.16); } }
-  .w11-std:active { background: rgba(255, 255, 255, 0.06); color: rgba(255, 255, 255, 0.8); }
+  @media (hover: hover) and (pointer: fine) { .w11-std:hover { background: rgba(255, 255, 255, 0.92); } }
+  .w11-std:active { background: rgba(255, 255, 255, 0.55); }
   .w11-acc {
-    background: var(--acc); color: #001a33; font-weight: 600;
-    border: 1px solid transparent;
+    background: var(--acc); color: var(--acc-ink); font-weight: 600;
+    border: 1px solid rgba(26, 38, 5, 0.08);
+    box-shadow: 0 1px 2px rgba(63, 98, 18, 0.18), 0 6px 18px rgba(132, 204, 22, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.5);
   }
-  @media (hover: hover) and (pointer: fine) { .w11-acc:hover { background: #6bcdff; } }
-  .w11-acc:active { background: #3aa9e3; color: rgba(0, 26, 51, 0.8); }
+  @media (hover: hover) and (pointer: fine) { .w11-acc:hover { background: var(--acc-hover); } }
+  .w11-acc:active { background: #a9d915; }
   .w11-input {
-    background: rgba(4, 10, 30, 0.45); color: #fff;
-    border: 1px solid rgba(255, 255, 255, 0.14); border-bottom-color: rgba(255, 255, 255, 0.6);
-    border-radius: 5px; outline: none; transition: border-color .1s;
+    background: rgba(255, 255, 255, 0.65); color: var(--ink);
+    border: 1px solid rgba(15, 23, 42, 0.1);
+    border-radius: 14px; outline: none; transition: border-color .12s, box-shadow .12s, background-color .12s;
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
   }
-  @media (hover: hover) and (pointer: fine) { .w11-input:hover { background: rgba(4, 10, 30, 0.55); } }
-  .w11-input:focus { background: rgba(4, 10, 30, 0.7); border-bottom: 2px solid var(--acc); }
+  @media (hover: hover) and (pointer: fine) { .w11-input:hover { background: rgba(255, 255, 255, 0.85); } }
+  .w11-input:focus { background: #fff; border-color: #84cc16; box-shadow: 0 0 0 4px rgba(198, 244, 50, 0.45); }
   .w11-input:focus-visible { outline: none; }
-  .w11-input.is-bad { border-bottom: 2px solid #ffab9f; }
-  .w11-input::placeholder { color: rgba(255, 255, 255, 0.62); }
+  .w11-input.is-bad { border-color: #dc2626; box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.12); }
+  .w11-input::placeholder { color: #94a3b8; }
+  /* Phone menu: a floating glass bar. */
   .w11-bottomnav {
-    background: rgba(4, 10, 30, 0.72);
-    backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
+    left: 10px; right: 10px; bottom: calc(8px + env(safe-area-inset-bottom)); border-radius: 28px;
+    padding: 4px;
   }
+  .tab-pill { transition: background-color 220ms var(--ease-out), transform 160ms var(--ease-out); }
 }
 
-/* Dialogs are the one surface: solid night blue, raised. */
-.bg-night { background: #0c1633; }
+/* Dialogs: thick, bright glass. */
+.bg-night {
+  background: rgba(255, 255, 255, 0.82);
+  -webkit-backdrop-filter: blur(32px) saturate(180%); backdrop-filter: blur(32px) saturate(180%);
+  border: 1px solid var(--glass-edge);
+  box-shadow: 0 -8px 40px rgba(15, 23, 42, 0.12), inset 0 1px 0 #fff;
+}
+.sheet-backdrop { -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
 /* Figures line up wherever they change. */
 .tabular-nums, [class*='tabular-nums'] { font-variant-numeric: tabular-nums; }
 
@@ -191,22 +228,22 @@ button:not(:disabled):active { transform: scale(0.97); }
 
 /* Note after a sale on Home: rises from the bottom, leaves the same way (transitions, so a second sale retargets). */
 .toast {
-  position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 45;
+  position: fixed; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom)); z-index: 45;
   display: flex; align-items: center; gap: 10px; max-width: min(92vw, 480px); padding: 12px 18px;
-  border-radius: 20px; color: #fff; font-size: 15px; line-height: 1.35; text-align: left;
-  background: rgba(12, 22, 51, 0.9);
-  backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  border-radius: 999px; color: var(--ink); font-size: 15px; line-height: 1.35; text-align: left;
+  background: rgba(255, 255, 255, 0.8); border: 1px solid var(--glass-edge);
+  backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.14);
   opacity: 0; transform: translate3d(-50%, 140%, 0); pointer-events: none;
   transition: opacity 400ms ease, transform 400ms ease;
 }
 .toast[data-show='true'] { opacity: 1; transform: translate3d(-50%, 0, 0); }
-@media (min-width: 768px) { .toast { bottom: 28px; margin-left: 116px; } }
+@media (min-width: 768px) { .toast { bottom: 28px; } }
 
 /* Scan and sale confirmation: a soft glow at the screen's edge instead of a thick border. */
 .glow-green { box-shadow: inset 0 0 0 3px rgba(108, 203, 95, 0.9), inset 0 0 90px rgba(108, 203, 95, 0.35); }
-.glow-blue { box-shadow: inset 0 0 0 3px rgba(76, 194, 255, 0.9), inset 0 0 90px rgba(76, 194, 255, 0.35); }
-.glow-red { box-shadow: inset 0 0 0 3px rgba(255, 158, 148, 0.9), inset 0 0 90px rgba(255, 158, 148, 0.35); }
+.glow-blue { box-shadow: inset 0 0 0 3px rgba(132, 204, 22, 0.9), inset 0 0 90px rgba(198, 244, 50, 0.45); }
+.glow-red { box-shadow: inset 0 0 0 3px rgba(220, 38, 38, 0.8), inset 0 0 90px rgba(248, 113, 113, 0.3); }
 
 /* Reduced motion: keep fades that explain, drop travel, zoom, parallax and loops. */
 @media (prefers-reduced-motion: reduce) {
@@ -219,7 +256,7 @@ button:not(:disabled):active { transform: scale(0.97); }
   button:not(:disabled):active, .sell-row:not(:disabled):active { transform: none; }
 }
 @media (prefers-reduced-transparency: reduce) {
-  .w11-tbar[data-scrolled='true'], .w11-bottomnav, .toast { background: #0a1d4c; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .w11-tbar[data-scrolled='true'], .w11-bottomnav, .toast, .glass, .w11-sheet, .bg-night { background: #ffffff; backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 
 /* The four 3D boxes: over the peak on a phone, beside the greeting on a computer. */
