@@ -1873,21 +1873,36 @@ export default function InventoryManagementSystem() {
     setIsDemo(false);
   };
 
-  const copyLedger = async () => {
-    const rows = [['Date', 'Time', 'Type', 'Product', 'Qty', 'Revenue', 'Cost', 'Note']].concat(
-      [...transactions].reverse().map((t) => {
-        const d = new Date(t.t);
-        return [d.toLocaleDateString(), d.toLocaleTimeString(), t.type, t.name, t.qty, t.revenue.toFixed(2), t.cost.toFixed(2), t.note || ''];
-      }),
-    );
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
-    try {
-      await navigator.clipboard.writeText(csv);
-      log('info', `Copied ${transactions.length} ledger rows. Paste them into Excel or Sheets.`);
-    } catch {
-      log('error', 'The browser blocked copying. Try again after tapping the page.');
-    }
+  // Backups: the owner downloads the records as spreadsheet files (open in Excel or Google Sheets).
+  const [lastBackup, setLastBackup] = useState(() => loadJSON('octavious_last_backup', 0));
+  const downloadCsv = (kind) => {
+    const pad = (n) => String(n).padStart(2, '0');
+    const day = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const money = (n) => (Number(n) || 0).toFixed(2);
+    const words = { SALE: 'Sold', DELIVERY: 'Came in', LOSS: 'Written off', MOVE: 'Moved' };
+    const rows = kind === 'sales'
+      ? [['Date', 'Time', 'What happened', 'Product', 'How many', 'Money in ($)', 'Cost ($)', 'By', 'Note']].concat(
+        [...transactions].sort((a, b) => a.t - b.t).map((t) => {
+          const d = new Date(t.t);
+          return [day(d), `${pad(d.getHours())}:${pad(d.getMinutes())}`, words[t.type] || t.type, t.name, t.qty, money(t.revenue), money(t.cost), t.by || '', t.note || ''];
+        }))
+      : [['Product', 'In stock', 'Sells for ($)', 'Costs you each ($)', 'Pieces in a box', 'Barcode on the box', 'Barcode on one piece', 'Reorder when below']].concat(
+        [...products].sort((a, b) => a.name.localeCompare(b.name)).map((p) => [
+          p.name, p.shelf_stock, money(p.unit_selling_price), money(unitCost(p)), p.units_per_box, p.box_barcode, p.item_barcode, p.reorder_level,
+        ]));
+    // Barcodes are long numbers: ="..." keeps Excel from turning them into 6.0011E+12.
+    const cell = (c) => (/^\d{8,}$/.test(String(c)) ? `"=""${c}"""` : `"${String(c ?? '').replace(/"/g, '""')}"`);
+    const csv = '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `octavious-${kind === 'sales' ? 'sales' : 'products'}-${day(new Date())}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    const now = Date.now();
+    setLastBackup(now); saveJSON('octavious_last_backup', now);
+    log('info', kind === 'sales' ? `Downloaded ${plural(transactions.length, 'record')} of sales and deliveries.` : `Downloaded ${plural(products.length, 'product')} with their stock.`);
   };
+
 
   /* =====================================================================
      VIEWS
@@ -2591,13 +2606,27 @@ export default function InventoryManagementSystem() {
             )}
 
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={copyLedger} disabled={!transactions.length} className={`${btn.base} ${btn.plain}`}>Copy for Excel</button>
               <button type="button" onClick={resetAll} className={`${btn.base} ${armed === 'reset' ? 'bg-[#c42b1c] text-white' : btn.danger}`}>
                 {armed === 'reset' ? 'Tap again to erase everything' : 'Erase all data'}
               </button>
             </div>
           </div>
         </details>
+        <section aria-labelledby="backup-title" className="pt-6">
+          <h2 id="backup-title" className="font-display text-2xl font-semibold leading-tight">Keep a copy of your records</h2>
+          <p className="mt-1 max-w-prose text-slate-600">
+            Download your records and keep them safe, on your computer or in Google Drive. They open in Excel or Google Sheets.
+            {' '}{lastBackup ? `Last downloaded on this device: ${when(lastBackup)}.` : 'Not downloaded on this device yet.'}
+          </p>
+          <div className="-ml-2 mt-2 flex flex-col items-start">
+            <button type="button" onClick={() => downloadCsv('sales')} disabled={!transactions.length} className={`${btn.base} ${btn.text} text-base`}>
+              Download sales and deliveries
+            </button>
+            <button type="button" onClick={() => downloadCsv('products')} disabled={!products.length} className={`${btn.base} ${btn.text} text-base`}>
+              Download products and stock
+            </button>
+          </div>
+        </section>
         {isOwner && session && <PeoplePanel token={session.token} me={me} />}
       </>
     );
