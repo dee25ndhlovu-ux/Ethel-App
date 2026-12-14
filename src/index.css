@@ -37,11 +37,11 @@ input, textarea { caret-color: #4d7c0f; }
      The outer layer drifts with the scroll (parallax); it runs 20vh taller so the drift never shows an edge. */
   .app-photo {
     position: fixed; inset: 0 0 -20vh 0; z-index: -2; pointer-events: none; overflow: hidden;
-    background: #f3c9b8; will-change: transform;
+    background: #2b6f97; will-change: transform;
   }
   .app-photo-img {
     position: absolute; inset: 0;
-    background: #f3c9b8 url('/bg-glow.jpg') center / cover no-repeat;
+    background: #2b6f97 url('/bg-desert.jpg') center / cover no-repeat;
     animation: photo-settle 2.4s var(--ease-out) both;
   }
   .app-veil, .app-wash { display: none; }
@@ -377,3 +377,44 @@ input.no-spin { -moz-appearance: textfield; appearance: textfield; }
 .w11-bottomnav.liquid { background: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.5)); -webkit-backdrop-filter: blur(14px) saturate(190%) brightness(1.06); backdrop-filter: blur(14px) saturate(190%) brightness(1.06); }
 /* Chromium can't blur and bend at once, and bent product names under the labels are hard to read: the bar stays frosted. */
 .lg-on .w11-bottomnav.liquid { -webkit-backdrop-filter: blur(14px) saturate(190%) brightness(1.06); backdrop-filter: blur(14px) saturate(190%) brightness(1.06); }
+
+/* ===================== Photo background =====================
+   A real photo (sky, rock, sand) sits behind everything. Words that sit straight on it are white
+   with a soft shadow; words inside glass stay dark, and that glass is frosted enough to read on rock. */
+.app-photo-img::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(8, 28, 48, 0.42) 0%, rgba(8, 28, 48, 0.12) 38%, rgba(8, 28, 48, 0) 60%, rgba(30, 12, 4, 0.28) 100%);
+}
+:root { --on-photo: #fff; --on-photo-soft: rgba(255, 255, 255, 0.82); }
+.w11-tbar, .w11-sheet { text-shadow: 0 1px 12px rgba(0, 20, 40, 0.35); }
+.w11-tbar :is(.text-slate-900, .text-slate-800, .text-slate-700, .text-slate-600):not(.bubble *, .sell-row *, .pill-glass *, .bg-night *, .liquid *),
+.w11-sheet :is(.text-slate-900, .text-slate-800, .text-slate-700, h1, h2, h3, .text-ink, .tabular-nums):not(.pill-glass, .bubble *, .sell-row *, .pill-glass *, .bg-night *, .liquid *, .w11-input, .pill-on, .pill-on *, .w11-acc, .w11-acc *, .w11-std, .w11-std *) { color: var(--on-photo); }
+.w11-sheet :is(.text-slate-600, .text-slate-500, .text-slate-400):not(.pill-glass, .bubble *, .sell-row *, .pill-glass *, .bg-night *, .liquid *, .w11-input, .w11-std, .w11-std *) { color: var(--on-photo-soft); }
+.w11-tbar, .w11-tbar button, .w11-tbar a { color: var(--on-photo); }
+.w11-tbar[data-scrolled='true'] { background: rgba(14, 44, 70, 0.32); }
+.w11-sheet .text-link:not(.bubble *, .sell-row *, .bg-night *), .w11-sheet .text-lime-700:not(.bubble *, .sell-row *, .bg-night *) { color: #e3f5a6; }
+/* No shadow on words inside glass. */
+.bubble, .sell-row, .pill-glass, .liquid, .bg-night, .w11-input, .w11-std, .w11-acc, .pill-on { text-shadow: none; }
+
+/* Glass over a busy photo: same bright rim, more frost so dark words stay sharp. */
+.bubble, .sell-row {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.66), rgba(255, 255, 255, 0.52));
+  -webkit-backdrop-filter: blur(14px) saturate(170%) brightness(1.05);
+  backdrop-filter: blur(14px) saturate(170%) brightness(1.05);
+}
+.pill-glass {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.66), rgba(255, 255, 255, 0.5));
+  -webkit-backdrop-filter: blur(12px) saturate(170%); backdrop-filter: blur(12px) saturate(170%);
+}
+.w11-input { background: rgba(255, 255, 255, 0.72); }
+.w11-input::placeholder { color: #64748b; }
+@media (hover: hover) and (pointer: fine) {
+  .sell-row:hover, .pill-glass:hover { background: linear-gradient(180deg, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.68)); }
+}
+.liquid { background: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.5)); -webkit-backdrop-filter: blur(14px) saturate(180%); backdrop-filter: blur(14px) saturate(180%); }
+.lg-on .liquid:not(.w11-bottomnav):not(.bg-night) { background: linear-gradient(180deg, rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.64)); }
+.bg-night.liquid { background: linear-gradient(180deg, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.74)); }
+.w11-bottomnav.liquid { background: linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.6)); }
+/* Anything with its own white fill keeps dark words. */
+.w11-sheet [class*='bg-white'], .w11-sheet [class*='bg-white'] * { color: var(--ink) !important; text-shadow: none; }
+.w11-sheet [class*='bg-white'] .text-link { color: var(--link) !important; }
