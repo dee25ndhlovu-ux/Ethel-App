@@ -5,8 +5,8 @@
 /* Apple-style glass on white: frosted panels over soft lime light. */
 :root {
   color-scheme: light;
-  --acc: #c6f432;          /* lime: fills (main buttons, chosen item, badges) with dark text on top */
-  --acc-hover: #b8e81f;
+  --acc: #e3f5a6;          /* lime: fills (main buttons, chosen item, badges) with dark text on top */
+  --acc-hover: #d9f08c;
   --acc-ink: #1a2605;      /* text on lime */
   --link: #3f6212;         /* lime-olive for text links: readable on white */
   --ink: #0f172a;
@@ -42,9 +42,9 @@ input, textarea { caret-color: #4d7c0f; }
   .app-photo-img {
     position: absolute; inset: 0;
     background:
-      radial-gradient(38vmax 30vmax at 82% 18%, rgba(198, 244, 50, 0.75), rgba(198, 244, 50, 0) 70%),
-      radial-gradient(34vmax 28vmax at 8% 62%, rgba(163, 230, 53, 0.5), rgba(163, 230, 53, 0) 70%),
-      radial-gradient(30vmax 24vmax at 64% 92%, rgba(217, 249, 157, 0.6), rgba(217, 249, 157, 0) 70%),
+      radial-gradient(38vmax 30vmax at 82% 18%, rgba(198, 244, 50, 0.28), rgba(198, 244, 50, 0) 70%),
+      radial-gradient(34vmax 28vmax at 8% 62%, rgba(163, 230, 53, 0.18), rgba(163, 230, 53, 0) 70%),
+      radial-gradient(30vmax 24vmax at 64% 92%, rgba(217, 249, 157, 0.3), rgba(217, 249, 157, 0) 70%),
       radial-gradient(26vmax 22vmax at 30% 8%, rgba(186, 230, 253, 0.35), rgba(186, 230, 253, 0) 70%);
     filter: blur(20px);
     animation: photo-settle 2.4s var(--ease-out) both;
@@ -167,10 +167,10 @@ input, textarea { caret-color: #4d7c0f; }
   .w11-acc {
     background: var(--acc); color: var(--acc-ink); font-weight: 600;
     border: 1px solid rgba(26, 38, 5, 0.08);
-    box-shadow: 0 1px 2px rgba(63, 98, 18, 0.18), 0 6px 18px rgba(132, 204, 22, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    box-shadow: 0 1px 2px rgba(63, 98, 18, 0.12), 0 6px 18px rgba(132, 204, 22, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.6);
   }
   @media (hover: hover) and (pointer: fine) { .w11-acc:hover { background: var(--acc-hover); } }
-  .w11-acc:active { background: #a9d915; }
+  .w11-acc:active { background: #cfe97a; }
   .w11-input {
     background: rgba(255, 255, 255, 0.65); color: var(--ink);
     border: 1px solid rgba(15, 23, 42, 0.1);

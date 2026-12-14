@@ -636,9 +636,9 @@ function CameraScanner({ onCode, products, onClose }) {
 
 const Logo = ({ className = 'h-4 w-4' }) => (
   <svg viewBox="0 0 16 16" className={`${className} shrink-0`} aria-hidden="true">
-    <rect x="1" y="1" width="6.5" height="6.5" rx="1" fill="#c6f432" />
-    <rect x="8.5" y="1" width="6.5" height="6.5" rx="1" fill="#9fd11a" />
-    <rect x="1" y="8.5" width="6.5" height="6.5" rx="1" fill="#9fd11a" />
+    <rect x="1" y="1" width="6.5" height="6.5" rx="1" fill="#d4ee7a" />
+    <rect x="8.5" y="1" width="6.5" height="6.5" rx="1" fill="#b3d35a" />
+    <rect x="1" y="8.5" width="6.5" height="6.5" rx="1" fill="#b3d35a" />
     <rect x="8.5" y="8.5" width="6.5" height="6.5" rx="1" fill="#2b3a0a" />
   </svg>
 );
@@ -2825,9 +2825,9 @@ export default function InventoryManagementSystem() {
       <div className="w11-win">
         <header ref={barRef} className="w11-tbar">
           <svg viewBox="0 0 16 16" className="h-4 w-4 shrink-0" aria-hidden="true">
-            <rect x="1" y="1" width="6.5" height="6.5" rx="1" fill="#c6f432" />
-            <rect x="8.5" y="1" width="6.5" height="6.5" rx="1" fill="#9fd11a" />
-            <rect x="1" y="8.5" width="6.5" height="6.5" rx="1" fill="#9fd11a" />
+            <rect x="1" y="1" width="6.5" height="6.5" rx="1" fill="#d4ee7a" />
+            <rect x="8.5" y="1" width="6.5" height="6.5" rx="1" fill="#b3d35a" />
+            <rect x="1" y="8.5" width="6.5" height="6.5" rx="1" fill="#b3d35a" />
             <rect x="8.5" y="8.5" width="6.5" height="6.5" rx="1" fill="#2b3a0a" />
           </svg>
           <p className="text-base font-bold leading-tight">Octavious</p>

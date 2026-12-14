@@ -14,7 +14,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
   the loop stops drawing when the hero is scrolled away or the tab is hidden.
 */
 
-const COLORS = ['#c6f432', '#9fd11a', '#9fd11a', '#2b3a0a']; // same order as the flat logo
+const COLORS = ['#d4ee7a', '#b3d35a', '#b3d35a', '#2b3a0a']; // same order as the flat logo
 const GAP = 1.1; // centre-to-centre distance; leaves a small seam like the logo
 
 function makeSpring(x) { return { x, v: 0 }; }
