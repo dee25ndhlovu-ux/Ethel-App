@@ -60,11 +60,12 @@ export function installLiquidGlass() {
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('id', 'lg-defs'); svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden');
-  svg.innerHTML = `
-    <filter id="lg" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+  const filter = (id) => `
+    <filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
       <feImage href="${map}" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="map"/>
-      <feDisplacementMap in="SourceGraphic" in2="map" scale="38" xChannelSelector="R" yChannelSelector="G"/>
+      <feDisplacementMap in="SourceGraphic" in2="map" scale="46" xChannelSelector="R" yChannelSelector="G"/>
     </filter>`;
+  svg.innerHTML = filter('lg');
   document.body.appendChild(svg);
   document.documentElement.classList.add('lg-on');
 }

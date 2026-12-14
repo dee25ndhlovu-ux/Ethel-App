@@ -307,48 +307,73 @@ input.no-spin { -moz-appearance: textfield; appearance: textfield; }
 
 
 /* ===================== Liquid glass =====================
-   Floating surfaces (menus, sheets, the note after a sale) bend what is behind their rim,
-   catch light on their top-left edge, and stay clear in the middle. */
+   Apple-style liquid glass: nearly clear (colour behind shows through, barely blurred),
+   a thin bright rim that catches light on two opposite corners, light pooled inside the edge,
+   a soft shadow underneath. Floating parts (menus, sheets, the sale note) also bend what is
+   behind their rim in Chromium browsers. */
+.bubble, .sell-row, .pill-glass, .w11-input { position: relative; isolation: isolate; }
 .liquid { isolation: isolate; }
 .bg-night.liquid { position: relative; }
-.liquid::after {
-  /* Specular rim: bright where the light hits, soft on the far side. */
-  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
-  box-shadow:
-    inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.95),
-    inset -1px -1px 0 rgba(255, 255, 255, 0.45),
-    inset 0 0 18px rgba(255, 255, 255, 0.35);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.18));
-}
-.lg-on .liquid {
-  /* Clear enough to see colour and shapes move behind it, frosted enough that labels stay readable. */
-  background: rgba(255, 255, 255, 0.6);
-  -webkit-backdrop-filter: url(#lg) blur(10px) saturate(190%) brightness(1.05);
-  backdrop-filter: url(#lg) blur(10px) saturate(190%) brightness(1.05);
-}
-.lg-on .bg-night.liquid { background: rgba(255, 255, 255, 0.72); }
-@media (prefers-reduced-transparency: reduce) {
-  .lg-on .liquid { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
-}
 
-/* A soft shine that slides across glass as you scroll (set by liquidGlass.js as --shine). */
+.bubble, .sell-row, .pill-glass, .liquid {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.16));
+  -webkit-backdrop-filter: blur(3px) saturate(170%) brightness(1.06);
+  backdrop-filter: blur(3px) saturate(170%) brightness(1.06);
+  border: 0;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.85),      /* top edge catching light */
+    inset 0 -1px 1px rgba(255, 255, 255, 0.35),     /* bottom edge */
+    inset 0 0 14px 2px rgba(255, 255, 255, 0.28),   /* light pooled inside the rim: thickness */
+    0 10px 28px -12px rgba(40, 20, 70, 0.32),       /* soft shadow under the glass */
+    0 1px 2px rgba(40, 20, 70, 0.08);
+}
+/* The rim: a 1.5px bright edge, strongest top-left and bottom-right, like light hitting a lens. */
+.bubble::after, .sell-row::after, .pill-glass::after, .liquid::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none; z-index: 2;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.35) 22%, rgba(255, 255, 255, 0.08) 50%, rgba(255, 255, 255, 0.35) 78%, rgba(255, 255, 255, 0.95) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+}
+/* Big floating parts are thicker glass: a little more frost so their words stay easy to read. */
+.liquid {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.3));
+  -webkit-backdrop-filter: blur(6px) saturate(180%) brightness(1.08);
+  backdrop-filter: blur(6px) saturate(180%) brightness(1.08);
+}
+.bg-night.liquid { background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.58)); -webkit-backdrop-filter: blur(14px) saturate(180%); backdrop-filter: blur(14px) saturate(180%); }
+.lg-on .liquid {
+  -webkit-backdrop-filter: url(#lg) saturate(180%) brightness(1.08);
+  backdrop-filter: url(#lg) saturate(180%) brightness(1.08);
+}
+.lg-on .bg-night.liquid { -webkit-backdrop-filter: blur(14px) saturate(180%); backdrop-filter: blur(14px) saturate(180%); }
+.w11-bottomnav .tab-label, .w11-bottomnav span { text-shadow: 0 0 8px rgba(255, 255, 255, 0.9), 0 0 2px rgba(255, 255, 255, 0.9); }
+
+/* Pressing glass: it brightens, as if light passes through. */
+@media (hover: hover) and (pointer: fine) {
+  .sell-row:hover, .pill-glass:hover { background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.3)); }
+}
+/* Buttons inside a bubble are a lighter drop of glass, not glass on glass. */
+.bubble .pill-glass { background: rgba(255, 255, 255, 0.32); box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.8); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.bubble .pill-glass::after { opacity: 0.6; }
+
+/* Small grey words need more ink on clear glass over colour. */
+.bubble .text-slate-400, .sell-row .text-slate-400, .bubble .text-slate-500, .sell-row .text-slate-500 { color: rgba(15, 23, 42, 0.62); }
+
+/* Inputs: a clear drop of glass, white when typing. */
+.w11-input { background: rgba(255, 255, 255, 0.45); border-color: rgba(255, 255, 255, 0.7); }
+.w11-input.scan-input { background: rgba(255, 255, 255, 0.6); }
+
+/* A soft shine slides across the floating glass as you scroll (liquidGlass.js sets --shine). */
 .liquid::before {
   content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
-  background: linear-gradient(110deg, rgba(255,255,255,0) 30%, rgba(255,255,255,0.42) 45%, rgba(255,255,255,0) 60%)
+  background: linear-gradient(110deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, 0.4) 45%, rgba(255, 255, 255, 0) 60%)
     calc(var(--shine, 0.3) * 300% - 100%) 0 / 250% 100% no-repeat;
 }
-/* Safari / iPhone and Firefox: no bending, so make the glass read thick: brighter rim, light pooled in the edge, a darker inner line. */
-html:not(.lg-on) .liquid {
-  -webkit-backdrop-filter: blur(16px) saturate(200%) brightness(1.06);
-  backdrop-filter: blur(16px) saturate(200%) brightness(1.06);
-}
-html:not(.lg-on) .liquid::after {
-  box-shadow:
-    inset 2px 2px 0 rgba(255, 255, 255, 1),
-    inset -1.5px -1.5px 0 rgba(255, 255, 255, 0.6),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.5),
-    inset 0 0 6px 3px rgba(255, 255, 255, 0.45),
-    inset 0 -10px 18px -10px rgba(15, 23, 42, 0.10),
-    inset 0 0 26px rgba(255, 255, 255, 0.35);
-}
 @media (prefers-reduced-motion: reduce) { .liquid::before { display: none; } }
+@media (prefers-reduced-transparency: reduce) {
+  .bubble, .sell-row, .pill-glass, .liquid { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+/* The bottom bar sits over moving content: more frost behind its labels, still bending at the rim. */
+.w11-bottomnav.liquid { background: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.5)); -webkit-backdrop-filter: blur(14px) saturate(190%) brightness(1.06); backdrop-filter: blur(14px) saturate(190%) brightness(1.06); }
+/* Chromium can't blur and bend at once, and bent product names under the labels are hard to read: the bar stays frosted. */
+.lg-on .w11-bottomnav.liquid { -webkit-backdrop-filter: blur(14px) saturate(190%) brightness(1.06); backdrop-filter: blur(14px) saturate(190%) brightness(1.06); }
