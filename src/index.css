@@ -37,16 +37,11 @@ input, textarea { caret-color: #4d7c0f; }
      The outer layer drifts with the scroll (parallax); it runs 20vh taller so the drift never shows an edge. */
   .app-photo {
     position: fixed; inset: 0 0 -20vh 0; z-index: -2; pointer-events: none; overflow: hidden;
-    background: #fbfbf8; will-change: transform;
+    background: #f3c9b8; will-change: transform;
   }
   .app-photo-img {
     position: absolute; inset: 0;
-    background:
-      radial-gradient(38vmax 30vmax at 82% 18%, rgba(198, 244, 50, 0.28), rgba(198, 244, 50, 0) 70%),
-      radial-gradient(34vmax 28vmax at 8% 62%, rgba(163, 230, 53, 0.18), rgba(163, 230, 53, 0) 70%),
-      radial-gradient(30vmax 24vmax at 64% 92%, rgba(217, 249, 157, 0.3), rgba(217, 249, 157, 0) 70%),
-      radial-gradient(26vmax 22vmax at 30% 8%, rgba(186, 230, 253, 0.35), rgba(186, 230, 253, 0) 70%);
-    filter: blur(20px);
+    background: #f3c9b8 url('/bg-glow.jpg') center / cover no-repeat;
     animation: photo-settle 2.4s var(--ease-out) both;
   }
   .app-veil, .app-wash { display: none; }
@@ -335,3 +330,25 @@ input.no-spin { -moz-appearance: textfield; appearance: textfield; }
 @media (prefers-reduced-transparency: reduce) {
   .lg-on .liquid { background: #fff; -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* A soft shine that slides across glass as you scroll (set by liquidGlass.js as --shine). */
+.liquid::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: linear-gradient(110deg, rgba(255,255,255,0) 30%, rgba(255,255,255,0.42) 45%, rgba(255,255,255,0) 60%)
+    calc(var(--shine, 0.3) * 300% - 100%) 0 / 250% 100% no-repeat;
+}
+/* Safari / iPhone and Firefox: no bending, so make the glass read thick: brighter rim, light pooled in the edge, a darker inner line. */
+html:not(.lg-on) .liquid {
+  -webkit-backdrop-filter: blur(16px) saturate(200%) brightness(1.06);
+  backdrop-filter: blur(16px) saturate(200%) brightness(1.06);
+}
+html:not(.lg-on) .liquid::after {
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 1),
+    inset -1.5px -1.5px 0 rgba(255, 255, 255, 0.6),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+    inset 0 0 6px 3px rgba(255, 255, 255, 0.45),
+    inset 0 -10px 18px -10px rgba(15, 23, 42, 0.10),
+    inset 0 0 26px rgba(255, 255, 255, 0.35);
+}
+@media (prefers-reduced-motion: reduce) { .liquid::before { display: none; } }

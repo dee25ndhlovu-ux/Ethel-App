@@ -36,8 +36,22 @@ function makeMap(size = 256, rim = 0.2, radius = 0.32) {
   return c.toDataURL();
 }
 
+function installShine() {
+  // The shine follows the scroll, so glass seems to catch light as things move. One cheap CSS variable.
+  let queued = false;
+  let y = 0;
+  const set = () => { queued = false; document.documentElement.style.setProperty('--shine', ((y / 900) % 1).toFixed(3)); };
+  window.addEventListener('scroll', (e) => {
+    const t = e.target;
+    y = t === document || t === document.documentElement ? window.scrollY : (t.scrollTop || 0);
+    if (!queued) { queued = true; requestAnimationFrame(set); }
+  }, { passive: true, capture: true });
+  set();
+}
+
 export function installLiquidGlass() {
   if (typeof document === 'undefined' || document.getElementById('lg-defs')) return;
+  installShine();
   const brands = (navigator.userAgentData && navigator.userAgentData.brands) || [];
   const chromium = brands.some((b) => /Chromium|Google Chrome|Microsoft Edge/.test(b.brand));
   if (!chromium) return; // Safari and Firefox keep the frosted glass
