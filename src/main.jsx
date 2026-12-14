@@ -6,6 +6,7 @@ import InventoryManagementSystem from './InventoryManagementSystem.jsx';
 import './index.css';
 import { installLiquidGlass } from './liquidGlass.js';
 
+document.documentElement.classList.add('dg'); // dark (smoked) glass
 installLiquidGlass();
 
 createRoot(document.getElementById('root')).render(

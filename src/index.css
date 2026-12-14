@@ -449,3 +449,53 @@ input.no-spin { -moz-appearance: textfield; appearance: textfield; }
 }
 /* Pressing a drop: it gives a little and brightens. */
 .sell-row:not(:disabled):active, .pill-glass:not(:disabled):active { transform: scale(0.98); opacity: 1; filter: brightness(1.06); transition: transform 100ms ease-out; }
+
+/* ===================== Dark glass (html.dg) =====================
+   Smoked water-drop glass: the photo shows through darker, words inside are white.
+   Pop-up windows stay light. Inputs and lime buttons keep their own colours. */
+.dg :is(.bubble, .sell-row, .pill-glass, .liquid):not(.bg-night):not(.bg-night *) {
+  color: #fff;
+  background: linear-gradient(180deg, rgba(12, 20, 34, 0.46), rgba(12, 20, 34, 0.34));
+  -webkit-backdrop-filter: blur(16px) saturate(160%) brightness(0.92);
+  backdrop-filter: blur(16px) saturate(160%) brightness(0.92);
+  box-shadow:
+    inset 0 1.5px 2px -0.5px rgba(255, 255, 255, 0.4),
+    inset 0 -10px 18px -10px rgba(255, 255, 255, 0.22),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    inset 0 0 20px 2px rgba(0, 0, 0, 0.14),
+    0 16px 34px -14px rgba(0, 0, 0, 0.55),
+    0 2px 6px -2px rgba(0, 0, 0, 0.25);
+}
+.dg :is(.bubble, .sell-row, .pill-glass, .liquid):not(.bg-night):not(.bg-night *)::after { opacity: 0.32; }
+.dg .bubble .pill-glass { background: rgba(255, 255, 255, 0.1); box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.3), 0 1px 3px rgba(0, 0, 0, 0.2); }
+@media (hover: hover) and (pointer: fine) {
+  .dg .sell-row:hover, .dg .pill-glass:hover { background: linear-gradient(180deg, rgba(12, 20, 34, 0.32), rgba(12, 20, 34, 0.22)); }
+}
+/* Words inside dark glass. */
+.dg :is(.bubble, .sell-row, .pill-glass, .liquid):not(.bg-night) :is(.text-slate-900, .text-slate-800, .text-slate-700, .text-ink, h2, h3, .tabular-nums) { color: #fff; }
+.dg :is(.bubble, .sell-row, .pill-glass, .liquid):not(.bg-night) :is(.text-slate-600, .text-slate-500, .text-slate-400) { color: rgba(255, 255, 255, 0.72); }
+.dg :is(.bubble, .sell-row, .pill-glass, .liquid):not(.bg-night) .text-link { color: #d9f99d; }
+.dg :is(.bubble, .sell-row, .liquid):not(.bg-night) :is(.text-red-600, .text-red-700) { color: #fca5a5; }
+.dg :is(.bubble, .sell-row, .liquid):not(.bg-night) :is(.text-amber-700, .text-amber-800, .text-amber-900) { color: #fcd34d; }
+.dg :is(.bubble, .sell-row, .liquid):not(.bg-night) .text-emerald-700 { color: #86efac; }
+.dg .bubble :is(.text-slate-600, .text-slate-500, .text-slate-400, .text-slate-700, .text-slate-800, .text-slate-900) { text-shadow: none; }
+/* Things with their own fill keep dark words: inputs, lime buttons, white pills. */
+.dg .bg-night .w11-input { color: var(--ink); }
+.dg :is(.pill-on, .w11-acc, .tab-pill.bg-lime-300), .dg :is(.pill-on, .w11-acc) * { color: var(--acc-ink) !important; }
+.dg .side-pill { background: rgba(255, 255, 255, 0.18); box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35); border-color: rgba(255, 255, 255, 0.2); }
+.dg .w11-navitem { color: rgba(255, 255, 255, 0.8); }
+.dg .w11-navitem[aria-current='page'] { color: #fff; }
+@media (hover: hover) and (pointer: fine) { .dg .w11-navitem:hover { background: rgba(255, 255, 255, 0.1); color: #fff; } }
+.dg .w11-bottomnav.liquid { background: linear-gradient(180deg, rgba(12, 20, 34, 0.62), rgba(12, 20, 34, 0.52)); -webkit-backdrop-filter: blur(16px) saturate(160%); backdrop-filter: blur(16px) saturate(160%); }
+.dg .w11-bottomnav :is(span, .tab-label) { text-shadow: none; }
+.dg .w11-bottomnav button { color: rgba(255, 255, 255, 0.75); }
+.dg .w11-bottomnav button[aria-current='page'] { color: #fff; }
+.dg .w11-bottomnav button[aria-current='page'] .tab-icon { color: var(--acc-ink); }
+.dg .toast.liquid { color: #fff; }
+/* Inputs on the page: dark glass too, white words. (Inside pop-up windows they stay light.) */
+.dg .w11-input:not(.bg-night *) { -webkit-backdrop-filter: blur(14px) brightness(0.85); backdrop-filter: blur(14px) brightness(0.85); background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.22); color: #fff; }
+.dg .w11-input:not(.bg-night *)::placeholder { color: rgba(255, 255, 255, 0.6); }
+.dg .w11-input:not(.bg-night *):focus { background: rgba(255, 255, 255, 0.18); border-color: #d9f99d; box-shadow: 0 0 0 4px rgba(217, 249, 157, 0.25); }
+.dg .w11-input.scan-input:not(.bg-night *) { background: rgba(255, 255, 255, 0.14); }
+.dg .w11-input:not(.bg-night *) { caret-color: #d9f99d; }
+.dg .w11-bottomnav.liquid { background: linear-gradient(180deg, rgba(12, 20, 34, 0.72), rgba(12, 20, 34, 0.64)); }
