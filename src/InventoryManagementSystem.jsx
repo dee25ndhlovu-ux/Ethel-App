@@ -987,6 +987,8 @@ export default function InventoryManagementSystem() {
   const [draftErrors, setDraftErrors] = useState({});
   const [draftKey, setDraftKey] = useState(0);
   const [writeOff, setWriteOff] = useState(null);
+  const [receiveFor, setReceiveFor] = useState(null); // typing how much came: { id, qty, unit: 'box' | 'piece', error }
+  const [recvSearch, setRecvSearch] = useState('');
   const [undoStack, setUndoStack] = useState([]);
   const [search, setSearch] = useState('');
   const [sellSearch, setSellSearch] = useState('');
@@ -1373,6 +1375,7 @@ export default function InventoryManagementSystem() {
 
   const detailDrag = useSheetDrag(() => setDetailId(null));
   const woDrag = useSheetDrag(() => setWriteOff(null));
+  const rcDrag = useSheetDrag(() => setReceiveFor(null));
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   useEffect(() => {
     let buf = '';
@@ -1413,12 +1416,13 @@ export default function InventoryManagementSystem() {
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
       if (writeOff) setWriteOff(null);
+      else if (receiveFor) setReceiveFor(null);
       else if (detailId) setDetailId(null);
       else if (linkCode) setLinkCode(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [writeOff, detailId, linkCode]);
+  }, [writeOff, receiveFor, detailId, linkCode]);
 
   /* --- derived data --- */
   const lowItems = useMemo(() => products.filter(isLow).sort((a, b) => a.shelf_stock - b.shelf_stock), [products]);
@@ -1529,15 +1533,54 @@ export default function InventoryManagementSystem() {
   const focusScanner = () => window.setTimeout(() => scannerRef.current && scannerRef.current.focus({ preventScroll: true }), 0);
 
   /* --- stock movements --- */
-  const receiveBox = (p, source) => {
-    const units = p.units_per_box;
+  // Stock that came: `units` pieces, described as `label` ("1 box", "20 boxes", "5 pieces").
+  const receiveUnits = (p, units, label, source) => {
+    const now = p.shelf_stock + units;
     commit(`receiving ${p.name}`,
       products.map((x) => (x.id === p.id ? { ...x, shelf_stock: x.shelf_stock + units } : x)),
-      [mkTx('DELIVERY', p, units, { cost: p.bulk_buying_price, note: units > 1 ? '1 box' : '1 unit' })]);
-    log('delivery', units > 1
-      ? `Received 1 box of ${p.name}: ${units} added. ${p.shelf_stock + units} in stock.`
-      : `Received 1 ${p.name}. ${p.shelf_stock + 1} in stock.`, source);
+      [mkTx('DELIVERY', p, units, { cost: Math.round(units * unitCost(p) * 100) / 100, note: label })]);
+    log('delivery', p.units_per_box > 1
+      ? `Received ${label} of ${p.name}: ${units} added. ${now} in stock.`
+      : `Received ${units} ${p.name}. ${now} in stock.`, source);
     signal('delivery');
+  };
+  const receiveBox = (p, source) => receiveUnits(p, p.units_per_box, p.units_per_box > 1 ? '1 box' : '1 unit', source);
+
+  // "How many came?": always a number of pieces. The owner may also type what the delivery cost in total
+  // (the cost per piece is then blended with the stock already here) and change the selling price.
+  const openReceive = (p) => setReceiveFor({ id: p.id, qty: String(p.units_per_box), paid: '', price: p.unit_selling_price.toFixed(2), error: '' });
+  const receivePlan = (p, r) => {
+    const units = toInt(r.qty, 0);
+    const paid = r.paid.trim() === '' ? null : toMoney(r.paid);
+    const oldUnit = unitCost(p);
+    const newUnit = paid !== null && units > 0 && Number.isFinite(paid) ? (p.shelf_stock * oldUnit + paid) / (p.shelf_stock + units) : oldUnit;
+    const price = r.price.trim() === '' ? p.unit_selling_price : toMoney(r.price);
+    return { units, paid, oldUnit, newUnit, price };
+  };
+  const confirmReceive = (e) => {
+    e.preventDefault();
+    const p = products.find((x) => x.id === receiveFor.id);
+    if (!p) { setReceiveFor(null); return; }
+    const { units, paid, newUnit, price } = receivePlan(p, receiveFor);
+    if (units < 1 || units > 1000000) { setReceiveFor({ ...receiveFor, error: 'Type how many pieces came, 1 or more.' }); return; }
+    if (isOwner && paid !== null && !(paid >= 0)) { setReceiveFor({ ...receiveFor, error: 'Type what you paid, like 40.50, or leave it empty.' }); return; }
+    if (isOwner && !(price > 0)) { setReceiveFor({ ...receiveFor, error: 'The selling price must be more than 0.' }); return; }
+    const costChanged = isOwner && paid !== null;
+    const priceChanged = isOwner && price !== p.unit_selling_price;
+    const now = p.shelf_stock + units;
+    commit(`receiving ${p.name}`,
+      products.map((x) => (x.id === p.id ? {
+        ...x,
+        shelf_stock: x.shelf_stock + units,
+        ...(costChanged ? { bulk_buying_price: Math.round(newUnit * x.units_per_box * 100) / 100 } : {}),
+        ...(priceChanged ? { unit_selling_price: price } : {}),
+      } : x)),
+      [mkTx('DELIVERY', p, units, { cost: costChanged ? paid : Math.round(units * unitCost(p) * 100) / 100, note: plural(units, p.units_per_box > 1 ? 'piece' : 'unit') })]);
+    log('delivery', `Received ${units} ${p.name}. ${now} in stock.${priceChanged ? ` Now sells for ${fmt(price)}.` : ''}`, 'Typed');
+    signal('delivery');
+    setReceiveFor(null);
+    setRecvSearch('');
+    focusScanner();
   };
 
   const sellOne = (p, source) => {
@@ -1583,10 +1626,8 @@ export default function InventoryManagementSystem() {
     const byItem = products.find((p) => p.item_barcode === code);
     if (byItem) {
       if (tab === 'delivery') {
-        // Single items (a mealie-meal bag) arrive with the same barcode they sell with.
-        if (byItem.units_per_box === 1 && !byItem.box_barcode) { receiveBox(byItem, source); return; }
-        signal('error');
-        log('error', `${code} is the packet barcode of ${byItem.name}. Scan the outer box, or go to Sell to sell it.`, source);
+        // On Receive every scan adds what was scanned: a piece adds 1 piece.
+        receiveUnits(byItem, 1, byItem.units_per_box > 1 ? '1 piece' : '1 unit', source);
         return;
       }
       sellOne(byItem, source);
@@ -2146,7 +2187,6 @@ export default function InventoryManagementSystem() {
       setDraft({ ...d, [k]: e.target.value });
       if (draftErrors[k]) setDraftErrors({ ...draftErrors, [k]: undefined });
     };
-    const noBoxCode = products.filter((p) => !p.box_barcode && !(p.units_per_box === 1 && p.item_barcode));
 
     const form = d && (
       <section aria-labelledby="draft-title" className="space-y-5">
@@ -2242,21 +2282,38 @@ export default function InventoryManagementSystem() {
         {d ? form : addView === 'receive' ? (
           <div className="space-y-6">
             {renderScanner()}
-            {noBoxCode.length > 0 && (
-              <div>
-                <p className="text-sm text-slate-500">No barcode on the box? Tap what came.</p>
-                <div className="-ml-2 mt-1 flex flex-wrap gap-x-2">
-                  {noBoxCode.map((p) => (
-                    <button key={p.id} type="button" onClick={() => receiveBox(p, 'Screen tap')} className={`${btn.base} ${btn.text} text-base`}>+ {p.name}</button>
-                  ))}
-                </div>
-              </div>
-            )}
             {isOwner ? (
               <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.text} -ml-2 text-base`}>
                 <Icon name="boxes" />Something new came? Set it up
               </button>
             ) : <p className="text-sm text-slate-500">Something new came? The owner sets up new products.</p>}
+            {products.length > 0 && (() => {
+              const words = recvSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+              const list = products.filter((p) => words.every((w) => p.name.toLowerCase().includes(w))).sort((a, b) => a.name.localeCompare(b.name));
+              return (
+                <section aria-labelledby="recv-title" className="space-y-3">
+                  <h2 id="recv-title" className="text-lg font-semibold">Or type what came</h2>
+                  <label htmlFor="ims-recv-find" className="sr-only">Find the product that came</label>
+                  <input id="ims-recv-find" type="search" value={recvSearch} onChange={(e) => setRecvSearch(e.target.value)}
+                    placeholder="Find the product by name" autoComplete="off"
+                    className="w11-input h-11 w-full px-4 text-base sm:max-w-sm sm:text-sm md:h-9" />
+                  {list.length === 0 ? <p className="py-2 text-slate-500">No product is called that.</p> : (
+                    <div className="grid gap-x-12 sm:grid-cols-2 xl:grid-cols-3">
+                      {list.map((p) => (
+                        <button key={p.id} type="button" onClick={() => openReceive(p)} aria-label={`${p.name} came: type how many`}
+                          className="sell-row flex min-h-[64px] items-center gap-4 py-2 text-left">
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[17px] font-semibold leading-snug text-slate-900">{p.name}</span>
+                            <span className="block text-sm text-slate-500">{p.shelf_stock} in stock</span>
+                          </span>
+                          <span className="shrink-0 text-base font-semibold text-link">Add</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              );
+            })()}
           </div>
         ) : renderStock()}
       </>
@@ -2376,8 +2433,8 @@ export default function InventoryManagementSystem() {
             );
           })()}
           <div className="mt-5 grid gap-2">
-            <button type="button" onClick={() => receiveBox(p, 'Screen')} className={`${btn.base} ${btn.primary}`}>
-              {p.units_per_box > 1 ? `1 more box came (+${p.units_per_box})` : '1 more came'}
+            <button type="button" onClick={() => { setDetailId(null); openReceive(p); }} className={`${btn.base} ${btn.primary}`}>
+              More came
             </button>
             {isOwner && <div className="grid grid-cols-2 gap-2">
               <button type="button" disabled={p.shelf_stock < 1} onClick={() => { setDetailId(null); startWriteOff(p); }} className={`${btn.base} ${btn.plain}`}>Write off</button>
@@ -2501,6 +2558,7 @@ export default function InventoryManagementSystem() {
 
   const tabs = isOwner ? TABS : TABS.filter((t) => t.id !== 'money');
   const woProduct = writeOff && products.find((p) => p.id === writeOff.id);
+  const rcProduct = receiveFor && products.find((p) => p.id === receiveFor.id);
   const woQty = writeOff ? Math.max(0, toInt(writeOff.qty, 0)) : 0;
 
   /* =====================================================================
@@ -2611,6 +2669,64 @@ export default function InventoryManagementSystem() {
       {userSheet && me && (
         <AccountSheet me={me} token={session.token} sync={sync} onClose={() => setUserSheet(false)} onLogOut={logOut} />
       )}
+
+      {receiveFor && rcProduct && (() => {
+        const p = rcProduct; const per = p.units_per_box;
+        const plan = receivePlan(p, receiveFor);
+        const units = Math.max(0, plan.units);
+        const setQty = (n) => setReceiveFor({ ...receiveFor, qty: String(Math.max(1, n)), error: '' });
+        const set = (k) => (e) => setReceiveFor({ ...receiveFor, [k]: e.target.value, error: '' });
+        const margin = plan.price - plan.newUnit;
+        return (
+          <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setReceiveFor(null); }}>
+            <form ref={rcDrag.ref} role="dialog" aria-modal="true" aria-labelledby="rc-title" onSubmit={confirmReceive} noValidate
+              className="sheet max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+              <Grabber handle={rcDrag.handle} />
+              <h2 id="rc-title" className="text-xl font-semibold">How many {p.name} came?</h2>
+              <div className="mt-4 flex items-center gap-3">
+                <button type="button" onClick={() => setQty(units - 1)} aria-label="One less" className={`${btn.base} ${btn.plain} h-14 w-14 shrink-0 !px-0 text-2xl`}>−</button>
+                <label htmlFor="rc-qty" className="sr-only">Pieces that came</label>
+                <input id="rc-qty" type="number" min="1" step="1" inputMode="numeric" autoFocus value={receiveFor.qty}
+                  onChange={set('qty')} onFocus={(e) => e.target.select()}
+                  className={`${inputCls(receiveFor.error && !(plan.units >= 1))} no-spin h-14 text-center !text-2xl font-semibold tabular-nums`} />
+                <button type="button" onClick={() => setQty(units + 1)} aria-label="One more" className={`${btn.base} ${btn.plain} h-14 w-14 shrink-0 !px-0 text-2xl`}>+</button>
+              </div>
+              {per > 1 && (
+                <button type="button" onClick={() => setQty(units + per)} className={`${btn.base} ${btn.text} -ml-2 mt-2 text-base`}>+ 1 box ({per})</button>
+              )}
+              {isOwner && (
+                <div className="mt-4 grid grid-cols-2 gap-3">
+                  <Field label="Paid in total ($)" htmlFor="rc-paid" hint="Optional. From the invoice.">
+                    <input id="rc-paid" type="number" min="0" step="0.01" inputMode="decimal" value={receiveFor.paid} onChange={set('paid')} placeholder="Same price"
+                      className={`${inputCls(false)} no-spin tabular-nums`} />
+                  </Field>
+                  <Field label="Sell one for ($)" htmlFor="rc-price">
+                    <input id="rc-price" type="number" min="0" step="0.01" inputMode="decimal" value={receiveFor.price} onChange={set('price')}
+                      className={`${inputCls(false)} no-spin tabular-nums`} />
+                  </Field>
+                </div>
+              )}
+              {receiveFor.error
+                ? <p className="mt-3 text-sm text-red-700" role="alert">{receiveFor.error}</p>
+                : (
+                  <p className="mt-3 text-slate-600" aria-live="polite">
+                    Stock goes from {p.shelf_stock} to <b className="tabular-nums text-slate-900">{p.shelf_stock + units}</b>.
+                    {isOwner && Number.isFinite(plan.newUnit) && plan.price > 0 && (
+                      <> {plan.paid !== null && Math.abs(plan.newUnit - plan.oldUnit) >= 0.005 ? <>Each one now costs you {fmt(plan.newUnit)} (was {fmt(plan.oldUnit)}). </> : null}
+                        {margin < 0
+                          ? <span className="text-red-700">You lose {fmt(-margin)} on each one.</span>
+                          : <>You make <b className="tabular-nums text-emerald-700">{fmt(margin)}</b> on each one.</>}</>
+                    )}
+                  </p>
+                )}
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" onClick={() => setReceiveFor(null)} className={`${btn.base} ${btn.plain}`}>Cancel</button>
+                <button type="submit" className={`${btn.base} ${btn.primary} text-base`}>Add to stock</button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
 
       {writeOff && woProduct && (
         <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>
