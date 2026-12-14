@@ -372,11 +372,47 @@ function EditField({ id, label, value, onSave, hint, inputMode = 'text', placeho
   );
 }
 
+// A barcode box: type the code, scan it with a scanner gun, or tap "Scan code" to use the camera.
+function CodeInput({ id, value, onChange, bad, onBlur, onKeyDown, placeholder }) {
+  const [cam, setCam] = useState(false);
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <input id={id} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} onKeyDown={onKeyDown}
+          className={`${inputCls(bad)} tabular-nums`} autoComplete="off" inputMode="numeric" placeholder={placeholder} />
+        <button type="button" aria-pressed={cam} onClick={() => setCam((c) => !c)}
+          className={`${btn.base} ${cam ? btn.textOn : btn.text} shrink-0 whitespace-nowrap`}>
+          <Icon name="camera" />Scan code
+        </button>
+      </div>
+      {cam && (
+        <div className="mt-3">
+          <CameraScanner products={[]} onClose={() => setCam(false)}
+            onCode={(c) => { setCam(false); onChange(c, true); }} />
+        </div>
+      )}
+    </>
+  );
+}
+
 // A barcode that can be added, changed or cleared after setup.
-const CodeField = ({ id, label, value, onSave }) => (
-  <EditField id={id} label={label} value={value} onSave={onSave} inputMode="numeric" numeric placeholder="No barcode"
-    hint={value ? 'Clear it if this barcode is wrong.' : 'None yet. Type or scan it here if it has one.'} />
-);
+function CodeField({ id, label, value, onSave }) {
+  const [text, setText] = useState(value);
+  const [error, setError] = useState('');
+  useEffect(() => { setText(value); setError(''); }, [value]);
+  const save = (code = text.trim()) => {
+    if (code === value) { setText(value); setError(''); return; }
+    setError(onSave(code) || '');
+  };
+  return (
+    <Field label={label} htmlFor={id} error={error}
+      hint={value ? 'Clear it if this barcode is wrong.' : 'None yet. Type it, or tap Scan code and point the camera at it.'}>
+      <CodeInput id={id} value={text} bad={error} placeholder="No barcode"
+        onChange={(v, scanned) => { setText(v); if (error) setError(''); if (scanned) save(v.trim()); }}
+        onBlur={() => save()} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }} />
+    </Field>
+  );
+}
 
 const inputCls = (bad) =>
   `w11-input w-full px-3 py-2.5 text-base sm:text-sm ${bad ? 'is-bad' : ''}`;
@@ -2183,10 +2219,11 @@ export default function InventoryManagementSystem() {
     const pieceCost = d && d.bulk_cost !== '' ? toMoney(d.bulk_cost) / per : NaN;
     const piecePrice = d ? toMoney(d.price) : NaN;
     const margin = piecePrice - pieceCost;
-    const set = (k) => (e) => {
-      setDraft({ ...d, [k]: e.target.value });
+    const setVal = (k) => (v) => {
+      setDraft((cur) => (cur ? { ...cur, [k]: v } : cur));
       if (draftErrors[k]) setDraftErrors({ ...draftErrors, [k]: undefined });
     };
+    const set = (k) => (e) => setVal(k)(e.target.value);
 
     const form = d && (
       <section aria-labelledby="draft-title" className="space-y-5">
@@ -2217,13 +2254,13 @@ export default function InventoryManagementSystem() {
                 <input id="ims-units_per_box" type="number" min="1" step="1" inputMode="numeric" value={d.units_per_box} onChange={set('units_per_box')} className={inputCls(draftErrors.units_per_box)} />
               </Field>
               <Field label="Barcode on the box" htmlFor="ims-box_barcode" error={draftErrors.box_barcode} hint="Leave it empty if the box has none.">
-                <input id="ims-box_barcode" value={d.box_barcode} onChange={set('box_barcode')} className={`${inputCls(draftErrors.box_barcode)} tabular-nums`} autoComplete="off" inputMode="numeric" />
+                <CodeInput id="ims-box_barcode" value={d.box_barcode} onChange={setVal('box_barcode')} bad={draftErrors.box_barcode} />
               </Field>
             </>
           )}
           <Field label={isBox ? 'Barcode on one piece' : 'Barcode'} htmlFor="ims-item_barcode" error={draftErrors.item_barcode}
-            hint="Leave it empty if it has none. It can always be sold by tapping it on Sell.">
-            <input id="ims-item_barcode" value={d.item_barcode} onChange={set('item_barcode')} className={`${inputCls(draftErrors.item_barcode)} tabular-nums`} autoComplete="off" inputMode="numeric" />
+            hint="Type it, or tap Scan code. Leave it empty if it has none: it can still be sold by tapping it on Sell.">
+            <CodeInput id="ims-item_barcode" value={d.item_barcode} onChange={setVal('item_barcode')} bad={draftErrors.item_barcode} />
           </Field>
           <Field label={isBox ? 'You pay for a box ($)' : 'You pay for one ($)'} htmlFor="ims-bulk_cost" error={draftErrors.bulk_cost}>
             <input id="ims-bulk_cost" type="number" min="0" step="0.01" inputMode="decimal" value={d.bulk_cost} onChange={set('bulk_cost')} className={inputCls(draftErrors.bulk_cost)} placeholder="0.00" />
