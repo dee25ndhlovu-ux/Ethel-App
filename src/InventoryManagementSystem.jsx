@@ -424,8 +424,8 @@ const btn = {
   green: 'bg-emerald-600 text-white hover:brightness-110 border border-black/10 border-b-black/30',
   plain: 'w11-std',
   quiet: 'text-slate-700 hover:bg-slate-900/5',
-  text: '!px-2 text-link hover:bg-slate-900/5',
-  textOn: '!px-3 text-slate-900 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.08),0_4px_14px_rgba(15,23,42,0.08)] ring-1 ring-slate-900/10',
+  text: 'pill-glass text-slate-800',
+  textOn: 'pill-on',
   danger: 'w11-std !text-red-700',
 };
 
@@ -698,7 +698,7 @@ function LoginScreen({ onSignedIn }) {
 
         {mode === 'unreachable' && (
           <div className="mt-10" role="alert">
-            <h1 className="font-display text-[32px] font-semibold leading-tight">No connection</h1>
+            <h1 className="font-display text-[34px] font-semibold leading-[1.08] tracking-[-0.022em]">No connection</h1>
             <p className="mt-2 text-slate-600">Octavious needs the internet the first time you log in on a device. After that it keeps working offline.</p>
             <button type="button" onClick={check} className={`${btn.base} ${btn.primary} mt-6 w-full text-base`}>Try again</button>
           </div>
@@ -706,7 +706,7 @@ function LoginScreen({ onSignedIn }) {
 
         {(mode === 'login' || mode === 'setup') && (
           <form onSubmit={submit} className="mt-10" noValidate>
-            <h1 className="font-display text-[32px] font-semibold leading-tight">{mode === 'setup' ? 'Set up your shop' : 'Log in'}</h1>
+            <h1 className="font-display text-[34px] font-semibold leading-[1.08] tracking-[-0.022em]">{mode === 'setup' ? 'Set up your shop' : 'Log in'}</h1>
             <p className="mt-2 text-slate-600">{mode === 'setup'
               ? 'You are the first one here, so you become the owner. You can add your staff after this.'
               : 'Use the username and password the shop owner gave you.'}</p>
@@ -782,8 +782,8 @@ function PeoplePanel({ token, me }) {
   };
 
   return (
-    <section aria-labelledby="people-title" className="pt-6">
-      <h2 id="people-title" className="font-display text-2xl font-semibold leading-tight">People</h2>
+    <section aria-labelledby="people-title" className="bubble">
+      <h2 id="people-title" className="font-display text-[22px] font-semibold leading-tight tracking-[-0.012em]">People</h2>
       <p className="mt-1 text-slate-600">Everyone who can log in. Staff can sell, receive stock, give money back and write off broken stock. Only owners see Accounts, set prices and can delete products.</p>
       {people === null && !error && <p className="mt-4 text-slate-500">Loading…</p>}
       {people && (
@@ -795,7 +795,7 @@ function PeoplePanel({ token, me }) {
                 <span className="block text-sm text-slate-500">{u.role === 'owner' ? 'Owner' : 'Staff'}{u.active ? '' : ', cannot log in'}</span>
               </span>
               {u.id !== me.id && (
-                <span className="-mr-2 flex">
+                <span className="flex gap-2">
                   <button type="button" onClick={() => { setResetFor(u); setNewPass(''); }} className={`${btn.base} ${btn.text}`}>New password</button>
                   <button type="button" onClick={() => setActive(u, !u.active)} className={`${btn.base} ${btn.text}`}>{u.active ? 'Remove access' : 'Give access'}</button>
                 </span>
@@ -825,7 +825,7 @@ function PeoplePanel({ token, me }) {
         </Field>
         <fieldset className="sm:col-span-2">
           <legend className="mb-1 text-sm font-medium text-slate-700">They are</legend>
-          <div className="-ml-2 flex gap-2">
+          <div className="flex gap-2">
             {[['staff', 'Staff'], ['owner', 'An owner']].map(([k, t]) => (
               <button key={k} type="button" aria-pressed={form.role === k} onClick={() => setForm({ ...form, role: k })} className={`${btn.base} ${form.role === k ? btn.textOn : btn.text} text-base`}>{t}</button>
             ))}
@@ -2011,7 +2011,7 @@ export default function InventoryManagementSystem() {
     const onDelivery = tab === 'delivery';
     const label = onDelivery ? 'Scan the box that arrived' : 'Scan an item to sell it';
     return (
-      <section>
+      <section className="bubble">
         <form onSubmit={(e) => { e.preventDefault(); handleScan(scanValue, 'Scanner'); setScanValue(''); }}>
           <label htmlFor="ims-scan" className="sr-only">{label}</label>
           <div className="flex gap-2">
@@ -2027,7 +2027,7 @@ export default function InventoryManagementSystem() {
               spellCheck={false}
               enterKeyHint="go"
               placeholder={onDelivery ? 'Scan the box, or type its code' : 'Scan an item, or type its code'}
-              className={`w11-input min-w-0 flex-1 px-3 font-mono text-base placeholder:font-sans ${onDelivery ? 'h-14 sm:text-lg' : 'h-12'}`}
+              className={`w11-input scan-input min-w-0 flex-1 px-4 text-base tabular-nums ${onDelivery ? 'h-[52px] sm:text-lg' : 'h-12'}`}
             />
             <button type="button" aria-pressed={keyboardOn} title="Show the on-screen keyboard"
               onClick={() => { setKeyboardOn((k) => !k); focusScanner(); }}
@@ -2044,12 +2044,12 @@ export default function InventoryManagementSystem() {
         <div className="mt-2 flex min-h-[28px] flex-wrap items-center gap-x-3 gap-y-1 text-sm" aria-live="polite">
           {linkCode ? (
             <>
-              <span className="font-semibold text-amber-800">Which product has the barcode <span className="font-mono">{linkCode}</span>? Tap it below.</span>
+              <span className="font-semibold text-amber-800">Which product has the barcode <span className="font-semibold tabular-nums">{linkCode}</span>? Tap it below.</span>
               <button type="button" onClick={() => setLinkCode(null)} className="text-amber-800 underline underline-offset-2">Cancel</button>
             </>
           ) : unknownCode ? (
             <>
-              <span className="text-red-700">No product has the barcode <span className="font-mono">{unknownCode}</span>.</span>
+              <span className="text-red-700">No product has the barcode <span className="font-semibold tabular-nums">{unknownCode}</span>.</span>
               {!onDelivery && products.length > 0 && (
                 <button type="button" onClick={() => { setLinkCode(unknownCode); setUnknownCode(null); setSellSearch(''); }} className="font-semibold text-link underline underline-offset-2">It is one of my products</button>
               )}
@@ -2077,7 +2077,7 @@ export default function InventoryManagementSystem() {
   const renderEmptyShop = () => (!shopEmpty ? (
     <p className="py-6 text-center text-slate-600" role="status">{sync.online ? 'Getting the shop\u2019s records…' : 'No internet yet. The shop\u2019s records appear here as soon as this device connects.'}</p>
   ) : (
-    <section className="py-6 text-center">
+    <section className="bubble py-8 text-center">
       <p className="text-lg font-semibold">Your shop is empty</p>
       <p className="mx-auto mt-1 max-w-md text-slate-600">Start by adding the stock you have. Or try it first with example products. You can clear them later.</p>
       <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
@@ -2106,7 +2106,7 @@ export default function InventoryManagementSystem() {
         <section className="home-hero">
           <React.Suspense fallback={null}><Hero3D className="hero-3d" /></React.Suspense>
           <div ref={heroRef} className="hero-copy">
-            <h1 className="rise font-display text-[44px] font-semibold leading-[1.05] tracking-[-0.03em] text-slate-900 sm:text-[64px] md:text-[80px]">
+            <h1 className="rise font-display text-[48px] font-bold leading-[1.02] tracking-[-0.035em] text-slate-900 sm:text-[64px] md:text-[80px]">
               Hello{name ? `, ${name}` : ''}
             </h1>
             <p style={{ animationDelay: '140ms' }} className="rise font-display mt-3 text-[26px] font-medium leading-tight tracking-[-0.01em] text-slate-700 sm:text-[34px]">welcome to Octavious</p>
@@ -2120,7 +2120,7 @@ export default function InventoryManagementSystem() {
 
         <section id="home-summary" data-panel className="home-panel space-y-5">
           <div data-reveal>
-            <h2 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">This is your summary</h2>
+            <h2 className="font-display text-[34px] font-semibold leading-[1.08] tracking-[-0.022em]">This is your summary</h2>
             <p className="mt-1 text-slate-600">{dateText}</p>
           </div>
           {isDemo && products.length > 0 && (
@@ -2130,15 +2130,15 @@ export default function InventoryManagementSystem() {
             </p>
           )}
             {products.length === 0 ? renderEmptyShop() : ok ? (
-              <section data-reveal className="py-2">
+              <section data-reveal className="bubble">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-emerald-700"><Icon name="check" className="h-6 w-6" /></span>
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Icon name="check" className="h-6 w-6" /></span>
                   <p className="text-xl font-semibold">Everything looks good.</p>
                 </div>
                 <p className="mt-3 text-slate-600">{sold} {stockLine}</p>
               </section>
             ) : (
-              <section data-reveal className="py-2">
+              <section data-reveal className="bubble">
                 <div className="flex items-center gap-3">
                   <Icon name="alert" className="h-6 w-6 shrink-0 text-amber-700" />
                   <p className="text-xl font-semibold leading-snug">{attention.length === 1 ? '1 thing needs your attention' : `${attention.length} things need your attention`}</p>
@@ -2164,17 +2164,17 @@ export default function InventoryManagementSystem() {
         {products.length > 0 && (
           <section data-panel className="home-panel space-y-5">
             <div data-reveal>
-              <h2 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">Add products</h2>
+              <h2 className="font-display text-[34px] font-semibold leading-[1.08] tracking-[-0.022em]">Add products</h2>
               <p className="mt-1 text-slate-600">When stock arrives, scan the box, or tap a product with no barcode.</p>
             </div>
             {quickReceive.length > 0 && (
-              <div className="-ml-2 flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2">
                 {quickReceive.map((p) => (
                   <button key={p.id} type="button" onClick={() => receiveBox(p, 'Home')} className={`${btn.base} ${btn.text}`}>+ {p.name}</button>
                 ))}
               </div>
             )}
-            <div className="-ml-2 flex flex-wrap gap-4">
+            <div className="flex flex-wrap gap-4">
               <button type="button" onClick={() => { setTab('delivery'); setAddView('receive'); }} className={`${btn.base} ${btn.text} text-base`}>
                 <Icon name="scan" />Scan a delivery
               </button>
@@ -2188,7 +2188,7 @@ export default function InventoryManagementSystem() {
         {products.length > 0 && (
           <section data-panel className="home-panel space-y-5">
             <div data-reveal>
-              <h2 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">Sell</h2>
+              <h2 className="font-display text-[34px] font-semibold leading-[1.08] tracking-[-0.022em]">Sell</h2>
               <p className="mt-1 text-slate-600">Tap a product to sell one, or scan it.</p>
             </div>
             {renderSellList(tiles.slice(0, 6))}
@@ -2212,7 +2212,7 @@ export default function InventoryManagementSystem() {
     return (
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div className="min-w-0">
-          <h1 className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">{INTRO[tab][0]}</h1>
+          <h1 className="font-display text-[34px] font-semibold leading-[1.08] tracking-[-0.022em]">{INTRO[tab][0]}</h1>
           <p className="mt-1 text-slate-600">{INTRO[tab][1]}</p>
         </div>
         {tab === 'till' && products.length > 0 && (
@@ -2297,7 +2297,7 @@ export default function InventoryManagementSystem() {
       <div className="sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-slate-900/20 sm:items-center sm:p-4">
         <div role="dialog" aria-modal="true" aria-labelledby="guide-title"
           className="sheet max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-night p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-6">
-          <h2 id="guide-title" className="font-display text-[32px] font-semibold leading-tight tracking-[-0.01em]">How Octavious works</h2>
+          <h2 id="guide-title" className="font-display text-[34px] font-semibold leading-[1.08] tracking-[-0.022em]">How Octavious works</h2>
           <p className="mt-2 text-slate-600">It counts everything in your shop, so you always know what you have, what sold and what to reorder. Tap a question to see how.</p>
           <div className="mt-4">
             {topics.map(([icon, title, lines]) => (
@@ -2337,7 +2337,7 @@ export default function InventoryManagementSystem() {
   };
 
   const renderSellList = (list = tiles, after) => (
-    <div className="grid gap-x-12 sm:grid-cols-2 xl:grid-cols-3">
+    <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
       {list.map((p) => {
         const st = statusOf(p);
         const empty = p.shelf_stock < 1;
@@ -2381,7 +2381,7 @@ export default function InventoryManagementSystem() {
             placeholder="Find a product by name" autoComplete="off" enterKeyHint="go"
             className="w11-input h-11 w-full px-4 text-base sm:max-w-sm sm:text-sm md:h-9" />
         </form>
-        <button type="button" onClick={() => openRefund()} className={`${btn.base} ${btn.text} -ml-2 text-base`}>
+        <button type="button" onClick={() => openRefund()} className={`${btn.base} ${btn.text} text-base`}>
           <Icon name="undo" />A customer brought something back?
         </button>
         {found ? (
@@ -2405,9 +2405,9 @@ export default function InventoryManagementSystem() {
     const set = (k) => (e) => setVal(k)(e.target.value);
 
     const form = d && (
-      <section aria-labelledby="draft-title" className="space-y-5">
+      <section aria-labelledby="draft-title" className="bubble space-y-5">
         <div className="flex items-baseline gap-3">
-          <h2 id="draft-title" className="font-display text-2xl font-semibold leading-tight">New product</h2>
+          <h2 id="draft-title" className="font-display text-[22px] font-semibold leading-tight tracking-[-0.012em]">New product</h2>
           <button type="button" onClick={() => setDraft(null)} className={`${btn.base} ${btn.text} ml-auto`}>Cancel</button>
         </div>
         <form onSubmit={submitDraft} noValidate className="grid gap-5 sm:grid-cols-2">
@@ -2419,7 +2419,7 @@ export default function InventoryManagementSystem() {
 
           <fieldset className="sm:col-span-2">
             <legend className="mb-1 text-sm font-medium text-slate-700">It comes</legend>
-            <div className="-ml-2 flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2">
               {[['box', 'In boxes'], ['single', 'One at a time']].map(([k, t]) => (
                 <button key={k} type="button" aria-pressed={d.kind === k} onClick={() => setDraft({ ...d, kind: k })}
                   className={`${btn.base} ${d.kind === k ? btn.textOn : btn.text} text-base`}>{t}</button>
@@ -2460,7 +2460,7 @@ export default function InventoryManagementSystem() {
           </p>
 
           <details className="group sm:col-span-2" open={Boolean(draftErrors.reorder_level)}>
-            <summary className="-ml-2 inline-flex min-h-[44px] cursor-pointer list-none items-center rounded-[5px] px-2 text-sm font-semibold text-link hover:bg-slate-900/5 [&::-webkit-details-marker]:hidden">
+            <summary className="inline-flex min-h-[44px] cursor-pointer list-none items-center rounded-[5px] px-2 text-sm font-semibold text-link hover:bg-slate-900/5 [&::-webkit-details-marker]:hidden">
               <span className="group-open:hidden">More options</span><span className="hidden group-open:inline">Fewer options</span>
             </summary>
             <div className="mt-3 grid gap-5 sm:grid-cols-2">
@@ -2485,7 +2485,7 @@ export default function InventoryManagementSystem() {
     return (
       <>
         {products.length > 0 && !d && (
-          <div className="-ml-2 flex flex-wrap gap-x-1 gap-y-1" role="tablist" aria-label="Add products">
+          <div className="flex flex-wrap gap-x-1 gap-y-1" role="tablist" aria-label="Add products">
             {views.map(([k, label, n]) => (
               <button key={k} type="button" role="tab" aria-selected={addView === k} onClick={() => setAddView(k)}
                 className={`${btn.base} ${addView === k ? '!px-3 bg-white/80 text-slate-900 shadow-sm' : '!px-3 text-slate-600 hover:bg-slate-900/5 hover:text-slate-900'} text-base`}>
@@ -2499,25 +2499,25 @@ export default function InventoryManagementSystem() {
           <div className="space-y-6">
             {renderScanner()}
             {isOwner ? (
-              <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.text} -ml-2 text-base`}>
+              <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.text} text-base`}>
                 <Icon name="boxes" />Something new came? Set it up
               </button>
             ) : <p className="text-sm text-slate-500">Something new came? The owner sets up new products.</p>}
-            <button type="button" onClick={() => startWriteOff()} className={`${btn.base} ${btn.text} -ml-2 text-base`}>
+            <button type="button" onClick={() => startWriteOff()} className={`${btn.base} ${btn.text} text-base`}>
               <Icon name="alert" />Something broken or spoiled?
             </button>
             {products.length > 0 && (() => {
               const words = recvSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
               const list = products.filter((p) => words.every((w) => p.name.toLowerCase().includes(w))).sort((a, b) => a.name.localeCompare(b.name));
               return (
-                <section aria-labelledby="recv-title" className="space-y-3">
-                  <h2 id="recv-title" className="text-lg font-semibold">Or type what came</h2>
+                <section aria-labelledby="recv-title" className="bubble space-y-3">
+                  <h2 id="recv-title" className="text-[17px] font-semibold">Or type what came</h2>
                   <label htmlFor="ims-recv-find" className="sr-only">Find the product that came</label>
                   <input id="ims-recv-find" type="search" value={recvSearch} onChange={(e) => setRecvSearch(e.target.value)}
                     placeholder="Find the product by name" autoComplete="off"
                     className="w11-input h-11 w-full px-4 text-base sm:max-w-sm sm:text-sm md:h-9" />
                   {list.length === 0 ? <p className="py-2 text-slate-500">No product is called that.</p> : (
-                    <div className="grid gap-x-12 sm:grid-cols-2 xl:grid-cols-3">
+                    <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
                       {list.map((p) => (
                         <button key={p.id} type="button" onClick={() => openReceive(p)} aria-label={`${p.name} came: type how many`}
                           className="sell-row flex min-h-[64px] items-center gap-4 py-2 text-left">
@@ -2559,7 +2559,7 @@ export default function InventoryManagementSystem() {
               )}
               {isOwner && <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.text}`}>Add</button>}
             </div>
-            <ul>
+            <ul className="bubble !py-1">
               {shown.map((p) => {
                 const st = statusOf(p);
                 return (
@@ -2675,14 +2675,14 @@ export default function InventoryManagementSystem() {
     const lossy = finance.net < 0;
     return (
       <>
-        <div className="-ml-2 flex flex-wrap gap-1" role="group" aria-label="Show accounts for">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Show accounts for">
           {PERIODS.map(([k, label]) => (
             <button key={k} type="button" aria-pressed={period === k} onClick={() => setPeriod(k)} className={`${btn.base} ${period === k ? btn.textOn : btn.text}`}>{label}</button>
           ))}
         </div>
-        <section className="py-2">
+        <section className="bubble">
           <p className="text-sm text-slate-500">{lossy ? 'Loss' : 'Profit'} {PERIOD_PROFIT[period]}</p>
-          <p className={`mt-1 font-display text-[44px] font-semibold leading-tight tracking-[-0.01em] tabular-nums ${lossy ? 'text-red-600' : 'text-slate-900'}`}><CountUp value={Math.abs(finance.net)} format={fmt} /></p>
+          <p className={`mt-1 font-display text-[48px] font-semibold leading-none tracking-[-0.03em] tabular-nums ${lossy ? 'text-red-600' : 'text-slate-900'}`}><CountUp value={Math.abs(finance.net)} format={fmt} /></p>
           <p className="mt-3 max-w-prose text-sm leading-relaxed text-slate-600">
             {finance.revenue > 0 || finance.loss > 0 ? (
               <>You took in {fmt(finance.revenue)}. The goods you sold cost {fmt(finance.cogs)}{finance.loss > 0 ? <>, and {fmt(finance.loss)} was written off as broken or spoiled</> : null}.</>
@@ -2695,8 +2695,8 @@ export default function InventoryManagementSystem() {
           </p>
         </section>
 
-        <details className="group">
-          <summary className="flex cursor-pointer list-none items-center justify-between py-4 text-sm font-medium [&::-webkit-details-marker]:hidden">
+        <details className="bubble group !py-0">
+          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between text-base font-semibold [&::-webkit-details-marker]:hidden">
             Full breakdown
             <svg viewBox="0 0 24 24" className="h-4 w-4 text-slate-400 transition group-open:rotate-90" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
           </summary>
@@ -2773,13 +2773,13 @@ export default function InventoryManagementSystem() {
             </div>
           </div>
         </details>
-        <section aria-labelledby="backup-title" className="pt-6">
-          <h2 id="backup-title" className="font-display text-2xl font-semibold leading-tight">Keep a copy of your records</h2>
+        <section aria-labelledby="backup-title" className="bubble">
+          <h2 id="backup-title" className="font-display text-[22px] font-semibold leading-tight tracking-[-0.012em]">Keep a copy of your records</h2>
           <p className="mt-1 max-w-prose text-slate-600">
             One Word document with every product and every sale, delivery and write-off. Keep it safe, on your computer or in Google Drive.
             {' '}{lastBackup ? `Last downloaded on this device: ${when(lastBackup)}.` : 'Not downloaded on this device yet.'}
           </p>
-          <div className="-ml-2 mt-2 flex flex-col items-start">
+          <div className="mt-2 flex flex-col items-start">
             <button type="button" onClick={downloadWord} disabled={making || (!transactions.length && !products.length)} className={`${btn.base} ${btn.text} text-base`}>
               {making ? 'Making your document…' : 'Download my records (Word)'}
             </button>
@@ -2932,7 +2932,7 @@ export default function InventoryManagementSystem() {
                 <button type="button" onClick={() => setQty(units + 1)} aria-label="One more" className={`${btn.base} ${btn.plain} h-14 w-14 shrink-0 !px-0 text-2xl`}>+</button>
               </div>
               {per > 1 && (
-                <button type="button" onClick={() => setQty(units + per)} className={`${btn.base} ${btn.text} -ml-2 mt-2 text-base`}>+ 1 box ({per})</button>
+                <button type="button" onClick={() => setQty(units + per)} className={`${btn.base} ${btn.text} mt-2 text-base`}>+ 1 box ({per})</button>
               )}
               {isOwner && (
                 <div className="mt-4 grid grid-cols-2 gap-3">
@@ -3014,7 +3014,7 @@ export default function InventoryManagementSystem() {
                     </Field>
                     <fieldset>
                       <legend className="mb-1 text-sm font-medium text-slate-700">Can it be sold again?</legend>
-                      <div className="-ml-2 flex flex-wrap gap-2">
+                      <div className="flex flex-wrap gap-2">
                         {[[true, 'Yes, put it back'], [false, 'No, it’s damaged']].map(([v, t]) => (
                           <button key={t} type="button" aria-pressed={refund.back === v} onClick={() => setRefund({ ...refund, back: v })}
                             className={`${btn.base} ${refund.back === v ? btn.textOn : btn.text} text-base`}>{t}</button>

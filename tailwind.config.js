@@ -17,10 +17,10 @@ export default {
         emerald: { 50: '#ecfdf5', 100: '#d1fae5', 200: '#a7f3d0', 300: '#6ee7b7', 400: '#34d399', 500: '#10b981', 600: '#059669', 700: '#047857', 800: '#065f46', 900: '#064e3b' },
       },
       fontFamily: {
-        // Geist, dealt by the taste skill for a shop till: one grotesk, figures that line up.
-        sans: ['Geist', 'Inter', 'system-ui', 'sans-serif'],
-        display: ['Geist', 'Inter', 'system-ui', 'sans-serif'],
-        mono: ['"Geist Mono"', 'ui-monospace', 'monospace'],
+        // Inter (variable, with optical sizing): the closest free face to Apple's SF Pro,
+        // identical on Android, iPhone and Windows. Large sizes switch to its display cut by themselves.
+        sans: ['"Inter Variable"', 'Inter', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['"Inter Variable"', 'Inter', 'system-ui', '-apple-system', 'sans-serif'],
       },
     },
   },
