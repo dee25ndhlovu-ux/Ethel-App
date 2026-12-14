@@ -4,7 +4,8 @@
 // so two tills selling at the same moment both count.
 //
 // Accounts: the first person to set up the shop is the owner. The owner creates staff logins.
-// Staff can sell and receive stock; only the owner can delete products, clear records or manage people.
+// Staff can sell, receive and unpack stock. Only the owner sets up, prices or deletes products, writes off
+// stock, sees costs and manages people. These rules are kept here, not only on the screen.
 
 import http from 'node:http';
 import { randomBytes, scrypt as scryptCb, timingSafeEqual, createHash } from 'node:crypto';
@@ -144,6 +145,13 @@ const toInt = (v) => (Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : 0);
 
 class Refused extends Error {}
 
+// What staff may change on a product that already exists. Names, prices and costs are the owner's.
+const STAFF_FIELDS = ['item_barcode', 'box_barcode', 'quick_tile', 'reorder_level'];
+// Records staff may make. Write-offs (LOSS) are the owner's, so stock cannot quietly disappear.
+const STAFF_TX = new Set(['SALE', 'DELIVERY', 'MOVE']);
+const cents = (n) => Math.round(n * 100) / 100;
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
 // One change sent by a till. Each has its own op_id, so sending it twice does nothing the second time.
 async function applyOp(client, op, user) {
   const owner = user.role === 'owner';
@@ -151,6 +159,14 @@ async function applyOp(client, op, user) {
     case 'product_put': {
       const p = op.product || {};
       if (!p.id || typeof p.id !== 'string') throw new Refused('product without id');
+      if (!owner) {
+        const { rows } = await client.query('SELECT deleted FROM products WHERE id = $1 FOR UPDATE', [p.id]);
+        if (!rows[0] || rows[0].deleted) throw new Refused('Only the owner can set up new products.');
+        const data = Object.fromEntries(STAFF_FIELDS.filter((k) => k in p).map((k) => [k, p[k]]));
+        if (!Object.keys(data).length) return;
+        await client.query(`UPDATE products SET data = data || $2, seq = nextval('change_seq') WHERE id = $1`, [p.id, JSON.stringify(data)]);
+        return;
+      }
       await client.query(
         `INSERT INTO products (id, data, shelf_stock, storeroom_stock, deleted, seq)
          VALUES ($1, $2, $3, $4, FALSE, nextval('change_seq'))
@@ -182,7 +198,18 @@ async function applyOp(client, op, user) {
     case 'tx_put': {
       const t = op.tx || {};
       if (!t.id || typeof t.id !== 'string') throw new Refused('record without id');
-      const data = { ...t, by: t.by || user.username };
+      const data = { ...t, by: owner ? (t.by || user.username) : user.username };
+      if (!owner) {
+        if (!STAFF_TX.has(t.type)) throw new Refused('Only the owner can write off stock.');
+        // Staff devices never see costs, so the server works out the money for their records.
+        const { rows } = await client.query('SELECT data FROM products WHERE id = $1', [String(t.product_id)]);
+        if (!rows[0]) throw new Refused('That product is not in the shop records.');
+        const pd = rows[0].data; const qty = Math.max(0, toInt(t.qty));
+        const unit = num(pd.units_per_box) > 0 ? num(pd.bulk_buying_price) / num(pd.units_per_box) : 0;
+        data.qty = qty;
+        data.cost = t.type === 'MOVE' ? 0 : cents(qty * unit);
+        data.revenue = t.type === 'SALE' ? cents(qty * num(pd.unit_selling_price)) : 0;
+      }
       await client.query(
         `INSERT INTO transactions (id, data, user_id, deleted, seq) VALUES ($1, $2, $3, FALSE, nextval('change_seq'))
          ON CONFLICT (id) DO UPDATE SET deleted = FALSE, seq = nextval('change_seq') WHERE transactions.deleted`,
@@ -224,7 +251,11 @@ async function applyOps(ops, user) {
   return { applied, refused };
 }
 
-async function changesSince(since) {
+// Staff devices get the records without what the goods cost the shop.
+const forStaff = (row) => { const { bulk_buying_price, ...rest } = row; return rest; };
+const txForStaff = (t) => { const { cost, ...rest } = t; return rest; };
+
+async function changesSince(since, owner) {
   const s = Math.max(0, toInt(since));
   const [prods, txs, cur] = await Promise.all([
     pool.query('SELECT id, data, shelf_stock, storeroom_stock, deleted, seq FROM products WHERE seq > $1 ORDER BY seq', [s]),
@@ -233,8 +264,8 @@ async function changesSince(since) {
   ]);
   const products = prods.rows.map((r) => (r.deleted
     ? { id: r.id, deleted: true }
-    : { ...r.data, id: r.id, shelf_stock: r.shelf_stock, storeroom_stock: r.storeroom_stock }));
-  const transactions = txs.rows.map((r) => (r.deleted ? { id: r.id, deleted: true } : { ...r.data, id: r.id }));
+    : { ...(owner ? r.data : forStaff(r.data)), id: r.id, shelf_stock: r.shelf_stock, storeroom_stock: r.storeroom_stock }));
+  const transactions = txs.rows.map((r) => (r.deleted ? { id: r.id, deleted: true } : { ...(owner ? r.data : txForStaff(r.data)), id: r.id }));
   const truncated = txs.rows.length === 5000;
   const top = cur.rows[0].is_called ? Number(cur.rows[0].last_value) : 0;
   // When the record list was cut short, the next fetch carries on from where this one stopped.
@@ -342,7 +373,7 @@ async function route(req, res) {
     return ok({ ok: true });
   }
 
-  if (path === '/api/sync' && req.method === 'GET') return ok(await changesSince(url.searchParams.get('since')));
+  if (path === '/api/sync' && req.method === 'GET') return ok(await changesSince(url.searchParams.get('since'), owner));
 
   if (path === '/api/ops' && req.method === 'POST') {
     const body = await readBody(req);

@@ -23,6 +23,7 @@ const KEYS = {
   welcomed: 'vibe_inventory_welcomed',
   demo: 'vibe_inventory_demo',
   name: 'vibe_inventory_user_name',
+  lastUser: 'octavious_last_user', // who last logged in on this device
 };
 
 /* ---------- small helpers ---------- */
@@ -348,8 +349,9 @@ function Field({ label, hint, error, children, htmlFor }) {
   );
 }
 
-// A barcode that can be added, changed or cleared after setup. Saves on Enter or when you leave the field.
-function CodeField({ id, label, value, onSave }) {
+// A value that can be changed after setup. Saves on Enter or when you leave the field;
+// onSave returns a message when the value cannot be used.
+function EditField({ id, label, value, onSave, hint, inputMode = 'text', placeholder, numeric = false }) {
   const [text, setText] = useState(value);
   const [error, setError] = useState('');
   useEffect(() => { setText(value); setError(''); }, [value]);
@@ -359,13 +361,19 @@ function CodeField({ id, label, value, onSave }) {
     setError(problem || '');
   };
   return (
-    <Field label={label} htmlFor={id} error={error} hint={value ? 'Clear it if this barcode is wrong.' : 'None yet. Type or scan it here if it has one.'}>
+    <Field label={label} htmlFor={id} error={error} hint={hint}>
       <input id={id} value={text} onChange={(e) => { setText(e.target.value); if (error) setError(''); }}
         onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }}
-        className={`${inputCls(error)} tabular-nums`} autoComplete="off" inputMode="numeric" placeholder="No barcode" />
+        className={`${inputCls(error)} ${numeric ? 'tabular-nums' : ''}`} autoComplete="off" inputMode={inputMode} placeholder={placeholder} />
     </Field>
   );
 }
+
+// A barcode that can be added, changed or cleared after setup.
+const CodeField = ({ id, label, value, onSave }) => (
+  <EditField id={id} label={label} value={value} onSave={onSave} inputMode="numeric" numeric placeholder="No barcode"
+    hint={value ? 'Clear it if this barcode is wrong.' : 'None yet. Type or scan it here if it has one.'} />
+);
 
 const inputCls = (bad) =>
   `w11-input w-full px-3 py-2.5 text-base sm:text-sm ${bad ? 'is-bad' : ''}`;
@@ -788,6 +796,7 @@ function AccountSheet({ me, token, sync, onClose, onLogOut }) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [msg, setMsg] = useState({ kind: '', text: '' });
+  const [leaving, setLeaving] = useState(false);
   const change = async (e) => {
     e.preventDefault();
     try {
@@ -821,7 +830,11 @@ function AccountSheet({ me, token, sync, onClose, onLogOut }) {
           <button type="submit" disabled={!current || next.length < 6} className={`${btn.base} ${btn.plain}`}>Change password</button>
           {msg.text && <p className={`text-sm ${msg.kind === 'error' ? 'text-red-700' : 'text-emerald-700'}`} role="status">{msg.text}</p>}
         </form>
-        <button type="button" onClick={onLogOut} className={`${btn.base} ${btn.primary} mt-6 w-full text-base`}>Log out</button>
+        <button type="button" disabled={leaving} onClick={async () => {
+          setLeaving(true);
+          const problem = await onLogOut();
+          if (problem) { setMsg({ kind: 'error', text: problem }); setLeaving(false); }
+        }} className={`${btn.base} ${btn.primary} mt-6 w-full text-base`}>{leaving ? 'Sending your last changes…' : 'Log out'}</button>
       </div>
     </div>
   );
@@ -1117,7 +1130,9 @@ export default function InventoryManagementSystem() {
   // every other first login on a device starts from the shop's records on the server.
   const signedIn = (result, { setup }) => {
     const sess = { token: result.token, user: result.user };
-    const sameShopBefore = hasSyncedBefore();
+    const samePerson = loadJSON(KEYS.lastUser, null) === result.user.id;
+    const sameShopBefore = hasSyncedBefore() && samePerson;
+    saveJSON(KEYS.lastUser, result.user.id);
     if (setup || !sameShopBefore) {
       forgetSync();
       if (setup) {
@@ -1126,6 +1141,7 @@ export default function InventoryManagementSystem() {
         baseRef.current = { products: [], transactions: [] };
         setProducts([]);
         setTransactions([]);
+        setActivity([]);
         setIsDemo(false);
       }
     } else {
@@ -1140,12 +1156,17 @@ export default function InventoryManagementSystem() {
 
   const logOut = async () => {
     const sess = sessionRef.current;
-    setUserSheet(false);
     if (loadOutbox().length) await runSync();
+    const left = loadOutbox().length;
+    // Changes still on this device belong to this person. Logging out now would lose them, or send them
+    // under the next person's name, so wait for the internet first.
+    if (left) return `${plural(left, 'change')} from this device have not reached the shop server yet. Connect to the internet, wait a moment, then log out.`;
     if (sess) api('/api/logout', { method: 'POST', token: sess.token, timeout: 8000 }).catch(() => {});
+    setUserSheet(false);
     saveSession(null);
     setSession(null);
     setUndoStack([]);
+    return null;
   };
 
   useScannerAutofocus(scannerRef, !writeOff && !detailId && !showGuide);
@@ -1606,6 +1627,12 @@ export default function InventoryManagementSystem() {
       return;
     }
 
+    if (tab === 'delivery' && !isOwner) {
+      signal('error');
+      setUnknownCode(code);
+      log('error', `Unknown barcode ${code}. Ask the owner to set up this product.`, source);
+      return;
+    }
     if (tab === 'delivery') {
       chirp('notice');
       openDraft(code);
@@ -1625,6 +1652,7 @@ export default function InventoryManagementSystem() {
 
   /* --- Step 2: new product profile --- */
   const openDraft = (code = '') => {
+    if (!isOwner) return;
     setDraft(blankDraft(code));
     setDraftErrors({});
     setDraftKey((k) => k + 1);
@@ -1716,6 +1744,28 @@ export default function InventoryManagementSystem() {
 
   const setReorder = (p, value) =>
     setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, reorder_level: Math.max(0, toInt(value, 0)) } : x)));
+
+  // The owner changes a product's name, price or cost. Past sales keep the money they were recorded with.
+  const saveDetail = (p, field, text) => {
+    if (!isOwner) return 'Only the owner can change this.';
+    let value;
+    if (field === 'name') {
+      value = text.trim();
+      if (!value) return 'Enter the product name.';
+      if (products.some((x) => x.id !== p.id && x.name.toLowerCase() === value.toLowerCase())) return 'A product with this name already exists.';
+    } else {
+      value = toMoney(text);
+      if (!Number.isFinite(value) || value < 0 || text === '') return 'Enter an amount, like 1.50.';
+      if (field === 'unit_selling_price' && !(value > 0)) return 'The price must be more than 0.';
+    }
+    if (value === p[field]) return null;
+    setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, [field]: value } : x)));
+    const msg = field === 'name' ? `Renamed ${p.name} to ${value}.`
+      : field === 'unit_selling_price' ? `${p.name} now sells for ${fmt(value)} (was ${fmt(p.unit_selling_price)}).`
+        : `${p.name} now costs you ${fmt(value)} ${p.units_per_box > 1 ? 'a box' : 'each'} (was ${fmt(p.bulk_buying_price)}).`;
+    log('info', msg, 'Screen');
+    return null;
+  };
 
   const saveCode = (p, field, code) => {
     if (code) {
@@ -1853,7 +1903,9 @@ export default function InventoryManagementSystem() {
           ) : unknownCode ? (
             <>
               <span className="text-red-700">No product has the barcode <span className="font-mono">{unknownCode}</span>.</span>
-              <button type="button" onClick={() => openDraft(unknownCode)} className="font-semibold text-link underline underline-offset-2">Set it up as a new box</button>
+              {isOwner
+                ? <button type="button" onClick={() => openDraft(unknownCode)} className="font-semibold text-link underline underline-offset-2">Set it up as a new product</button>
+                : <span className="text-slate-600">Ask the owner to set it up.</span>}
             </>
           ) : scanNews ? (
             <span className={eventTone[scanNews.kind]}><time dateTime={new Date(scanNews.t).toISOString()} title={exactWhen(scanNews.t)} className="mr-1.5 whitespace-nowrap tabular-nums text-slate-500">{clock(scanNews.t)}</time>{scanNews.msg}</span>
@@ -1879,7 +1931,9 @@ export default function InventoryManagementSystem() {
       <p className="text-lg font-semibold">Your shop is empty</p>
       <p className="mx-auto mt-1 max-w-md text-slate-600">Start by adding the stock you have. Or try it first with example products. You can clear them later.</p>
       <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
-        <button type="button" onClick={() => { setTab('delivery'); openDraft(''); }} className={`${btn.base} ${btn.primary}`}>Enter my first product</button>
+        {isOwner
+          ? <button type="button" onClick={() => { setTab('delivery'); openDraft(''); }} className={`${btn.base} ${btn.primary}`}>Enter my first product</button>
+          : <p className="text-slate-600">Ask the owner to add the products.</p>}
         {isOwner && shopEmpty && <button type="button" onClick={loadSample} className={`${btn.base} ${btn.plain}`}>Try with examples</button>}
       </div>
     </section>
@@ -1998,9 +2052,9 @@ export default function InventoryManagementSystem() {
               <button type="button" onClick={() => { setTab('delivery'); setAddView('receive'); }} className={`${btn.base} ${btn.text} text-base`}>
                 <Icon name="scan" />Scan a delivery
               </button>
-              <button type="button" onClick={() => { setTab('delivery'); openDraft(''); }} className={`${btn.base} ${btn.text} text-base`}>
+              {isOwner && <button type="button" onClick={() => { setTab('delivery'); openDraft(''); }} className={`${btn.base} ${btn.text} text-base`}>
                 <Icon name="boxes" />Set up a new product
-              </button>
+              </button>}
             </div>
           </section>
         )}
@@ -2280,9 +2334,11 @@ export default function InventoryManagementSystem() {
                 </div>
               </div>
             )}
-            <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.text} -ml-2 text-base`}>
-              <Icon name="boxes" />Something new came? Set it up
-            </button>
+            {isOwner ? (
+              <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.text} -ml-2 text-base`}>
+                <Icon name="boxes" />Something new came? Set it up
+              </button>
+            ) : <p className="text-sm text-slate-500">Something new came? The owner sets up new products.</p>}
           </div>
         ) : addView === 'open' ? (
           <section aria-label="Open boxes">
@@ -2332,7 +2388,7 @@ export default function InventoryManagementSystem() {
                   Running low
                 </button>
               )}
-              <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.text}`}>Add</button>
+              {isOwner && <button type="button" onClick={() => openDraft('')} className={`${btn.base} ${btn.text}`}>Add</button>}
             </div>
             <ul>
               {shown.map((p) => {
@@ -2379,8 +2435,7 @@ export default function InventoryManagementSystem() {
           <dl className="mt-3 text-sm">
             {row('On the shelf', p.shelf_stock)}
             {row('In the storeroom', describeBack(p))}
-            {row('Sells for', fmt(p.unit_selling_price))}
-            {isOwner && row('Costs you', `${fmt(unitCost(p))} each`)}
+            {!isOwner && row('Sells for', fmt(p.unit_selling_price))}
             {row('Added', <time dateTime={new Date(p.created_at).toISOString()} title={exactWhen(p.created_at)}>{when(p.created_at)}</time>)}
             {[['DELIVERY', 'Last box received'], ['MOVE', 'Last put on the shelf'], ['SALE', 'Last sold'], ['LOSS', 'Last written off']].map(([k, label]) => (
               lastAt[p.id]?.[k] ? <React.Fragment key={k}>{row(label, <time dateTime={new Date(lastAt[p.id][k]).toISOString()} title={exactWhen(lastAt[p.id][k])}>{when(lastAt[p.id][k])}</time>)}</React.Fragment> : null
@@ -2403,6 +2458,19 @@ export default function InventoryManagementSystem() {
               </dd>
             </div>}
           </dl>
+          {isOwner && (
+            <div className="mt-3 grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <EditField id="pd-name" label="Name" value={p.name} onSave={(v) => saveDetail(p, 'name', v)} />
+              </div>
+              <EditField id="pd-price" label="You sell one for ($)" value={p.unit_selling_price.toFixed(2)} inputMode="decimal" numeric
+                onSave={(v) => saveDetail(p, 'unit_selling_price', v)} hint="Sales already made keep their price." />
+              <EditField id="pd-cost" label={p.units_per_box > 1 ? `You pay for a box of ${p.units_per_box} ($)` : 'You pay for one ($)'}
+                value={(p.bulk_buying_price || 0).toFixed(2)} inputMode="decimal" numeric
+                onSave={(v) => saveDetail(p, 'bulk_buying_price', v)}
+                hint={p.units_per_box > 1 ? `${fmt(unitCost(p))} each, so you make ${fmt(p.unit_selling_price - unitCost(p))} on one.` : `You make ${fmt(p.unit_selling_price - unitCost(p))} on one.`} />
+            </div>
+          )}
           <div className="mt-3 grid gap-4 sm:grid-cols-2">
             {(p.units_per_box > 1 || p.box_barcode) && <CodeField id="pd-box-code" label="Barcode on the box" value={p.box_barcode} onSave={(c) => saveCode(p, 'box_barcode', c)} />}
             <CodeField id="pd-item-code" label={p.units_per_box > 1 ? 'Barcode on one piece' : 'Barcode'} value={p.item_barcode} onSave={(c) => saveCode(p, 'item_barcode', c)} />
@@ -2429,13 +2497,13 @@ export default function InventoryManagementSystem() {
             <button type="button" disabled={p.storeroom_stock < 1} onClick={() => { setDetailId(null); openBox(p); }} className={`${btn.base} ${btn.primary}`}>
               {p.storeroom_stock < 1 ? 'Nothing in the storeroom' : p.units_per_box > 1 ? 'Open a box onto the shelf' : 'Move one to the shelf'}
             </button>
-            <div className={`grid gap-2 ${isOwner ? 'grid-cols-2' : ''}`}>
+            {isOwner && <div className="grid grid-cols-2 gap-2">
               <button type="button" disabled={p.storeroom_stock + p.shelf_stock < 1} onClick={() => { setDetailId(null); startWriteOff(p); }} className={`${btn.base} ${btn.plain}`}>Write off</button>
-              {isOwner && <button type="button" onClick={() => { if (armed === `del:${p.id}`) setDetailId(null); deleteProduct(p); }}
+              <button type="button" onClick={() => { if (armed === `del:${p.id}`) setDetailId(null); deleteProduct(p); }}
                 className={`${btn.base} ${armed === `del:${p.id}` ? 'bg-[#c42b1c] text-white' : btn.danger}`}>
                 {armed === `del:${p.id}` ? 'Tap to delete' : 'Delete'}
-              </button>}
-            </div>
+              </button>
+            </div>}
           </div>
         </div>
       </div>
