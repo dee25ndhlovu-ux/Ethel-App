@@ -147,8 +147,10 @@ class Refused extends Error {}
 
 // What staff may change on a product that already exists. Names, prices and costs are the owner's.
 const STAFF_FIELDS = ['item_barcode', 'box_barcode', 'quick_tile', 'reorder_level'];
-// Records staff may make. Write-offs (LOSS) are the owner's, so stock cannot quietly disappear.
-const STAFF_TX = new Set(['SALE', 'DELIVERY', 'MOVE']);
+// Records staff may make. Write-offs (LOSS) and money back (REFUND) need a written reason,
+// so stock and money cannot quietly disappear.
+const STAFF_TX = new Set(['SALE', 'DELIVERY', 'MOVE', 'LOSS', 'REFUND']);
+const NEEDS_WHY = new Set(['LOSS', 'REFUND']);
 const cents = (n) => Math.round(n * 100) / 100;
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -200,7 +202,10 @@ async function applyOp(client, op, user) {
       if (!t.id || typeof t.id !== 'string') throw new Refused('record without id');
       const data = { ...t, by: owner ? (t.by || user.username) : user.username };
       if (!owner) {
-        if (!STAFF_TX.has(t.type)) throw new Refused('Only the owner can write off stock.');
+        if (!STAFF_TX.has(t.type)) throw new Refused('Only the owner can make that kind of record.');
+        if (NEEDS_WHY.has(t.type) && String(t.why || '').trim().length < 3) {
+          throw new Refused(t.type === 'LOSS' ? 'Staff must write why stock was written off.' : 'Staff must write why money was given back.');
+        }
         // Staff devices never see costs, so the server works out the money for their records.
         const { rows } = await client.query('SELECT data FROM products WHERE id = $1', [String(t.product_id)]);
         if (!rows[0]) throw new Refused('That product is not in the shop records.');
@@ -209,6 +214,16 @@ async function applyOp(client, op, user) {
         data.qty = qty;
         data.cost = t.type === 'MOVE' ? 0 : cents(qty * unit);
         data.revenue = t.type === 'SALE' ? cents(qty * num(pd.unit_selling_price)) : 0;
+        if (t.type === 'REFUND') {
+          // Money back is what this product last sold for, so staff cannot choose the amount.
+          const last = await client.query(
+            `SELECT data FROM transactions WHERE NOT deleted AND data->>'type' = 'SALE' AND data->>'product_id' = $1
+              ORDER BY (data->>'t')::bigint DESC LIMIT 1`, [String(t.product_id)]);
+          const ls = last.rows[0] && last.rows[0].data;
+          const each = ls && num(ls.qty) > 0 ? num(ls.revenue) / num(ls.qty) : num(pd.unit_selling_price);
+          data.revenue = cents(qty * each);
+          data.back = Boolean(t.back);
+        }
       }
       await client.query(
         `INSERT INTO transactions (id, data, user_id, deleted, seq) VALUES ($1, $2, $3, FALSE, nextval('change_seq'))

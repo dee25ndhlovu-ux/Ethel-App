@@ -80,7 +80,8 @@ const txText = (t, withName = true) => {
   if (t.type === 'SALE') return `Sold ${t.qty}${n}`;
   if (t.type === 'DELIVERY') return `Received${t.note ? ` ${t.note.replace(/^first delivery: /, '')}` : ''}${withName ? ` of${n}` : ''}, ${plural(t.qty, 'unit')}`;
   if (t.type === 'MOVE') return `Unpacked ${t.qty}${n}`; // older records only
-  return `Wrote off ${t.qty}${n}`;
+  if (t.type === 'REFUND') return `Money back for ${t.qty}${n}${t.back ? ', put back' : ', damaged'}${t.note && !['Put back for sale', 'Damaged'].includes(t.note) ? `: ${t.note}` : ''}`;
+  return `Wrote off ${t.qty}${n}${t.note ? `: ${t.note}` : ''}`;
 };
 const fromText = (period, from) => {
   if (period === 'today') return `From midnight to now, ${clock(Date.now())}.`;
@@ -1033,6 +1034,7 @@ export default function InventoryManagementSystem() {
   const [draftErrors, setDraftErrors] = useState({});
   const [draftKey, setDraftKey] = useState(0);
   const [writeOff, setWriteOff] = useState(null);
+  const [refund, setRefund] = useState(null);
   const [receiveFor, setReceiveFor] = useState(null); // typing how much came: { id, qty, unit: 'box' | 'piece', error }
   const [recvSearch, setRecvSearch] = useState('');
   const [undoStack, setUndoStack] = useState([]);
@@ -1219,7 +1221,7 @@ export default function InventoryManagementSystem() {
     return null;
   };
 
-  useScannerAutofocus(scannerRef, !writeOff && !detailId && !showGuide);
+  useScannerAutofocus(scannerRef, !writeOff && !refund && !detailId && !showGuide);
 
   // A scanner gun types fast and ends with Enter. On screens with no scan box, catch it anyway
   // and jump to the screen that handles it: box codes to Add products, the rest to Sell.
@@ -1421,13 +1423,14 @@ export default function InventoryManagementSystem() {
 
   const detailDrag = useSheetDrag(() => setDetailId(null));
   const woDrag = useSheetDrag(() => setWriteOff(null));
+  const rfDrag = useSheetDrag(() => setRefund(null));
   const rcDrag = useSheetDrag(() => setReceiveFor(null));
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   useEffect(() => {
     let buf = '';
     let last = 0;
     const onKey = (e) => {
-      if (writeOff || detailId || showGuide) return;
+      if (writeOff || refund || detailId || showGuide) return;
       if (scannerRef.current && document.body.contains(scannerRef.current)) return; // the scan box handles it
       const a = document.activeElement;
       if (a && a.closest && a.closest('input, textarea, select, [contenteditable="true"]')) return;
@@ -1443,7 +1446,7 @@ export default function InventoryManagementSystem() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [writeOff, detailId, showGuide]);
+  }, [writeOff, refund, detailId, showGuide]);
   useEffect(() => saveJSON(KEYS.demo, isDemo), [isDemo]);
   useEffect(() => saveJSON(KEYS.name, userName.trim()), [userName]);
 
@@ -1462,13 +1465,14 @@ export default function InventoryManagementSystem() {
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
       if (writeOff) setWriteOff(null);
+      else if (refund) setRefund(null);
       else if (receiveFor) setReceiveFor(null);
       else if (detailId) setDetailId(null);
       else if (linkCode) setLinkCode(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [writeOff, receiveFor, detailId, linkCode]);
+  }, [writeOff, refund, receiveFor, detailId, linkCode]);
 
   /* --- derived data --- */
   const lowItems = useMemo(() => products.filter(isLow).sort((a, b) => a.shelf_stock - b.shelf_stock), [products]);
@@ -1477,7 +1481,8 @@ export default function InventoryManagementSystem() {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     const sales = transactions.filter((t) => t.type === 'SALE' && t.t >= start.getTime());
-    return { items: sales.reduce((n, t) => n + t.qty, 0), total: sales.reduce((n, t) => n + t.revenue, 0) };
+    const back = transactions.filter((t) => t.type === 'REFUND' && t.t >= start.getTime()).reduce((n, t) => n + t.revenue, 0);
+    return { items: sales.reduce((n, t) => n + t.qty, 0), total: sales.reduce((n, t) => n + t.revenue, 0) - back };
   }, [transactions]);
 
   // Things the owner should do something about, most urgent first.
@@ -1508,7 +1513,7 @@ export default function InventoryManagementSystem() {
   }, [transactions]);
 
   const finance = useMemo(() => {
-    let revenue = 0, cogs = 0, loss = 0, bought = 0, unitsSold = 0;
+    let revenue = 0, cogs = 0, loss = 0, bought = 0, unitsSold = 0, refunded = 0;
     const per = {};
     const from = periodStart(period);
     const inPeriod = transactions.filter((t) => t.t >= from);
@@ -1516,11 +1521,17 @@ export default function InventoryManagementSystem() {
       const row = per[t.product_id] || (per[t.product_id] = { id: t.product_id, name: t.name, sold: 0, revenue: 0, cogs: 0, lost: 0, loss: 0 });
       if (t.type === 'SALE') { revenue += t.revenue; cogs += t.cost; unitsSold += t.qty; row.sold += t.qty; row.revenue += t.revenue; row.cogs += t.cost; }
       else if (t.type === 'LOSS') { loss += t.cost; row.lost += t.qty; row.loss += t.cost; }
+      else if (t.type === 'REFUND') {
+        // Money goes back to the customer. Goods put back for sale also take their cost off what was sold;
+        // damaged ones stay counted as gone.
+        revenue -= t.revenue; refunded += t.revenue; row.revenue -= t.revenue; row.sold -= t.qty;
+        if (t.back) { cogs -= t.cost; row.cogs -= t.cost; }
+      }
       else if (t.type === 'DELIVERY') { bought += t.cost; }
     }
     const stockValue = products.reduce((s, p) => s + (p.storeroom_stock + p.shelf_stock) * unitCost(p), 0);
-    const rows = Object.values(per).filter((r) => r.sold || r.lost).sort((a, b) => b.revenue - a.revenue);
-    return { revenue, cogs, loss, bought, unitsSold, stockValue, net: revenue - cogs - loss, rows, inPeriod, from };
+    const rows = Object.values(per).filter((r) => r.sold || r.lost || r.revenue).sort((a, b) => b.revenue - a.revenue);
+    return { revenue, cogs, loss, bought, unitsSold, refunded, stockValue, net: revenue - cogs - loss, rows, inPeriod, from };
   }, [transactions, products, period]);
 
 
@@ -1764,8 +1775,44 @@ export default function InventoryManagementSystem() {
     focusScanner();
   };
 
+  /* --- money back (refunds) --- */
+  // The price the customer paid: what this product last sold for, else today's price.
+  const lastUnitPrice = (p) => {
+    let best = null;
+    for (const t of transactions) if (t.type === 'SALE' && t.product_id === p.id && t.qty > 0 && (!best || t.t > best.t)) best = t;
+    return best ? best.revenue / best.qty : p.unit_selling_price;
+  };
+  const openRefund = (p = null) => {
+    setRefund({ id: p ? p.id : null, qty: '1', back: true, why: '', amount: p ? lastUnitPrice(p).toFixed(2) : '', search: '', error: '' });
+  };
+  const pickRefund = (p) => setRefund((r) => ({ ...r, id: p.id, amount: (lastUnitPrice(p) * Math.max(1, toInt(r.qty, 1))).toFixed(2) }));
+  const setRefundQty = (v) => setRefund((r) => {
+    const p = products.find((x) => x.id === r.id);
+    const q = Math.max(1, toInt(v, 1));
+    return { ...r, qty: v, error: '', amount: p ? (lastUnitPrice(p) * q).toFixed(2) : r.amount };
+  });
+  const confirmRefund = (e) => {
+    e.preventDefault();
+    const p = products.find((x) => x.id === refund.id);
+    if (!p) return;
+    const qty = toInt(refund.qty, 0);
+    const why = refund.why.trim();
+    const amount = isOwner ? toMoney(refund.amount) : lastUnitPrice(p) * qty;
+    if (qty < 1 || qty > 100000) { setRefund({ ...refund, error: 'Type how many came back.' }); return; }
+    if (!Number.isFinite(amount) || amount < 0) { setRefund({ ...refund, error: 'Type how much money to give back.' }); return; }
+    if (!isOwner && why.length < 3) { setRefund({ ...refund, error: 'Write why the customer brought it back.' }); return; }
+    const money = Math.round(amount * 100) / 100;
+    commit(`money back for ${p.name}`,
+      refund.back ? products.map((x) => (x.id === p.id ? { ...x, shelf_stock: x.shelf_stock + qty } : x)) : products,
+      [mkTx('REFUND', p, qty, { revenue: money, cost: qty * unitCost(p), back: refund.back, why, note: why || (refund.back ? 'Put back for sale' : 'Damaged') })]);
+    log('loss', `Gave ${fmt(money)} back for ${qty} ${p.name}. ${refund.back ? `Put back: ${p.shelf_stock + qty} in stock.` : 'Damaged, not put back.'}`);
+    chirp('loss');
+    setRefund(null);
+    focusScanner();
+  };
+
   /* --- write-offs, edits, admin --- */
-  const startWriteOff = (p) => setWriteOff({ id: p.id, qty: '1', reason: 'Broken', error: '' });
+  const startWriteOff = (p = null) => setWriteOff({ id: p ? p.id : null, search: '', qty: '1', reason: 'Broken', why: '', error: '', whyError: '' });
 
   const confirmWriteOff = (e) => {
     e.preventDefault();
@@ -1777,14 +1824,16 @@ export default function InventoryManagementSystem() {
       setWriteOff({ ...writeOff, error: qty < 1 ? 'Enter how many pieces to write off.' : `Only ${available} in stock.` });
       return;
     }
+    const why = (writeOff.why || '').trim();
+    if (!isOwner && why.length < 3) { setWriteOff({ ...writeOff, whyError: 'Write what happened to it.' }); return; }
     const loss = qty * unitCost(p);
     commit(`writing off ${p.name}`,
       products.map((x) => (x.id === p.id ? {
         ...x,
         shelf_stock: x.shelf_stock - qty,
       } : x)),
-      [mkTx('LOSS', p, qty, { cost: loss, note: writeOff.reason })]);
-    log('loss', `Wrote off ${qty} ${p.name} (${writeOff.reason.toLowerCase()}): ${fmt(loss)} loss.`);
+      [mkTx('LOSS', p, qty, { cost: loss, why, note: why ? `${writeOff.reason}: ${why}` : writeOff.reason })]);
+    log('loss', isOwner ? `Wrote off ${qty} ${p.name} (${writeOff.reason.toLowerCase()}): ${fmt(loss)} loss.` : `Wrote off ${qty} ${p.name} (${writeOff.reason.toLowerCase()}).`);
     chirp('loss');
     setWriteOff(null);
     focusScanner();
@@ -1883,7 +1932,7 @@ export default function InventoryManagementSystem() {
       const pad = (n) => String(n).padStart(2, '0');
       const day = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
       const time = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-      const words = { SALE: 'Sold', DELIVERY: 'Came in', LOSS: 'Written off', MOVE: 'Moved' };
+      const words = { SALE: 'Sold', DELIVERY: 'Came in', LOSS: 'Written off', MOVE: 'Moved', REFUND: 'Money back' };
       const now = new Date();
       const cell = (text, { bold = false, right = false } = {}) => new TableCell({
         children: [new Paragraph({ alignment: right ? AlignmentType.RIGHT : AlignmentType.LEFT, children: [new TextRun({ text: String(text ?? ''), bold, size: 18 })] })],
@@ -1899,8 +1948,9 @@ export default function InventoryManagementSystem() {
       const h = (text) => new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: { before: 360, after: 160 }, children: [new TextRun(text)] });
 
       const sales = transactions.filter((t) => t.type === 'SALE');
-      const revenue = sales.reduce((s, t) => s + t.revenue, 0);
-      const cogs = sales.reduce((s, t) => s + t.cost, 0);
+      const refunds = transactions.filter((t) => t.type === 'REFUND');
+      const revenue = sales.reduce((s, t) => s + t.revenue, 0) - refunds.reduce((s, t) => s + t.revenue, 0);
+      const cogs = sales.reduce((s, t) => s + t.cost, 0) - refunds.filter((t) => t.back).reduce((s, t) => s + t.cost, 0);
       const lost = transactions.filter((t) => t.type === 'LOSS').reduce((s, t) => s + t.cost, 0);
       const stockValue = products.reduce((s, x) => s + Math.max(0, x.shelf_stock) * unitCost(x), 0);
       const sorted = [...products].sort((a, b) => a.name.localeCompare(b.name));
@@ -1921,10 +1971,10 @@ export default function InventoryManagementSystem() {
             table(['Product', 'In stock', 'Sells for', 'Costs you each', 'Pieces in a box', 'Barcode on the box', 'Barcode on one piece'],
               sorted.map((x) => [x.name, x.shelf_stock, fmt(x.unit_selling_price), fmt(unitCost(x)), x.units_per_box, x.box_barcode || '-', x.item_barcode || '-']),
               [1, 2, 3, 4]),
-            h('Sales, deliveries and write-offs'),
+            h('Sales, deliveries, write-offs and money back'),
             p(history.length ? `${plural(history.length, 'record')}, newest first.` : 'Nothing recorded yet.'),
             ...(history.length ? [table(['Date', 'Time', 'What happened', 'Product', 'How many', 'Money in', 'Cost', 'By', 'Note'],
-              history.map((t) => { const d = new Date(t.t); return [day(d), time(d), words[t.type] || t.type, t.name, t.qty, t.type === 'SALE' ? fmt(t.revenue) : '', t.cost ? fmt(t.cost) : '', t.by || '', t.note || '']; }),
+              history.map((t) => { const d = new Date(t.t); return [day(d), time(d), words[t.type] || t.type, t.name, t.qty, t.type === 'SALE' ? fmt(t.revenue) : t.type === 'REFUND' ? `−${fmt(t.revenue)}` : '', t.cost ? fmt(t.cost) : '', t.by || '', t.note || '']; }),
               [4, 5, 6])] : []),
           ],
         }],
@@ -2154,7 +2204,8 @@ export default function InventoryManagementSystem() {
   const renderIntro = () => {
     const start = new Date(); start.setHours(0, 0, 0, 0);
     const sold = tab === 'till' ? transactions.filter((t) => t.type === 'SALE' && t.t >= start.getTime()) : [];
-    const takings = sold.reduce((sum, t) => sum + (t.revenue || 0), 0);
+    const givenBack = tab === 'till' ? transactions.filter((t) => t.type === 'REFUND' && t.t >= start.getTime()).reduce((sum, t) => sum + (t.revenue || 0), 0) : 0;
+    const takings = sold.reduce((sum, t) => sum + (t.revenue || 0), 0) - givenBack;
     const pieces = sold.reduce((sum, t) => sum + (t.qty || 0), 0);
     return (
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
@@ -2166,7 +2217,7 @@ export default function InventoryManagementSystem() {
           <p className="text-right" aria-live="polite">
             <span className="block text-sm text-slate-500">Sold today</span>
             <span className="block text-2xl font-semibold tabular-nums">{fmt(takings)}</span>
-            <span className="block text-sm text-slate-500">{pieces === 1 ? '1 item' : `${pieces} items`}</span>
+            <span className="block text-sm text-slate-500">{pieces === 1 ? '1 item' : `${pieces} items`}{givenBack > 0 ? `, ${fmt(givenBack)} given back` : ''}</span>
           </p>
         )}
         {tab === 'money' && undoStack.length > 0 && (
@@ -2186,6 +2237,12 @@ export default function InventoryManagementSystem() {
         'Or scan its barcode with the scanner, or tap Camera and hold the barcode in the frame.',
         'Can’t see it? Type a few letters of its name in the search box. "co" finds Scones and Cooking oil.',
         'If you scan a barcode the shop doesn’t know yet, tap "It is one of my products" and choose which one. Next time it scans by itself.',
+      ]],
+      ['undo', 'A customer brings something back', [
+        'Go to Sell and tap "A customer brought something back?". Find the product.',
+        'Type how many came back. Choose "Yes, put it back" if it can be sold again, or "No, it’s damaged".',
+        isOwner ? 'It shows how much to give back: what it sold for. You can change the amount if you give back less.' : 'Write why they brought it back. The owner will read it. It shows how much money to give back.',
+        'Give the money, then tap "Done, money given back".',
       ]],
       ['boxes', 'Stock came in', [
         'Go to Add products. Scan the box and a whole box is added. Scan one piece and 1 is added.',
@@ -2207,8 +2264,11 @@ export default function InventoryManagementSystem() {
         'Right after you do something, tap Undo. It takes back just that one thing.',
         ...(isOwner ? [
           'To change a price, name or barcode, tap the product and change it there.',
-          'Broken, spoiled or stolen? Tap the product, then Write off.',
-        ] : ['To change a price or remove stock that broke, ask the owner.']),
+          'Broken, spoiled or stolen? Go to Add products and tap "Something broken or spoiled?".',
+        ] : [
+          'Something broke, spoiled or went missing? Go to Add products, tap "Something broken or spoiled?", choose the product and write what happened.',
+          'To change a price, ask the owner.',
+        ]),
       ]],
       ...(isOwner ? [
         ['user', 'Add someone to the shop', [
@@ -2316,6 +2376,9 @@ export default function InventoryManagementSystem() {
             placeholder="Find a product by name" autoComplete="off" enterKeyHint="go"
             className="w11-input h-11 w-full px-4 text-base sm:max-w-sm sm:text-sm md:h-9" />
         </form>
+        <button type="button" onClick={() => openRefund()} className={`${btn.base} ${btn.text} -ml-2 text-base`}>
+          <Icon name="undo" />A customer brought something back?
+        </button>
         {found ? (
           found.length ? renderSellList(found, done) : <p className="py-4 text-slate-500">No product is called that. Check the spelling, or set it up under Add products.</p>
         ) : renderSellList()}
@@ -2435,6 +2498,9 @@ export default function InventoryManagementSystem() {
                 <Icon name="boxes" />Something new came? Set it up
               </button>
             ) : <p className="text-sm text-slate-500">Something new came? The owner sets up new products.</p>}
+            <button type="button" onClick={() => startWriteOff()} className={`${btn.base} ${btn.text} -ml-2 text-base`}>
+              <Icon name="alert" />Something broken or spoiled?
+            </button>
             {products.length > 0 && (() => {
               const words = recvSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
               const list = products.filter((p) => words.every((w) => p.name.toLowerCase().includes(w))).sort((a, b) => a.name.localeCompare(b.name));
@@ -2573,7 +2639,7 @@ export default function InventoryManagementSystem() {
                     <li key={t.id} className="flex items-baseline gap-3 py-2">
                       <time dateTime={new Date(t.t).toISOString()} title={exactWhen(t.t)} className="w-40 shrink-0 tabular-nums text-slate-500">{when(t.t)}</time>
                       <span className="min-w-0 flex-1">{txText(t, false)}</span>
-                      <span className="shrink-0 tabular-nums text-slate-500">{t.type === 'SALE' ? `+${fmt(t.revenue)}` : !isOwner ? '' : t.type === 'LOSS' ? `−${fmt(t.cost)}` : t.type === 'DELIVERY' && t.cost ? `−${fmt(t.cost)}` : ''}</span>
+                      <span className="shrink-0 tabular-nums text-slate-500">{t.type === 'SALE' ? `+${fmt(t.revenue)}` : t.type === 'REFUND' ? `−${fmt(t.revenue)}` : !isOwner ? '' : t.type === 'LOSS' ? `−${fmt(t.cost)}` : t.type === 'DELIVERY' && t.cost ? `−${fmt(t.cost)}` : ''}</span>
                     </li>
                   ))}
                 </ol>
@@ -2584,8 +2650,11 @@ export default function InventoryManagementSystem() {
             <button type="button" onClick={() => { setDetailId(null); openReceive(p); }} className={`${btn.base} ${btn.primary}`}>
               More came
             </button>
-            {isOwner && <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => { setDetailId(null); openRefund(p); }} className={`${btn.base} ${btn.plain}`}>Give money back</button>
               <button type="button" disabled={p.shelf_stock < 1} onClick={() => { setDetailId(null); startWriteOff(p); }} className={`${btn.base} ${btn.plain}`}>Write off</button>
+            </div>
+            {isOwner && <div className="grid">
               <button type="button" onClick={() => { if (armed === `del:${p.id}`) setDetailId(null); deleteProduct(p); }}
                 className={`${btn.base} ${armed === `del:${p.id}` ? 'bg-[#c42b1c] text-white' : btn.danger}`}>
                 {armed === `del:${p.id}` ? 'Tap to delete' : 'Delete'}
@@ -2630,6 +2699,7 @@ export default function InventoryManagementSystem() {
             <dl className=" text-sm">
               {[
                 ['Gross revenue', finance.revenue],
+                ...(finance.refunded ? [['Of which given back to customers', finance.refunded]] : []),
                 ['Cost of goods sold (COGS)', finance.cogs],
                 ['Written off (spoiled, broken)', finance.loss],
                 [lossy ? 'Net loss' : 'Net profit', finance.net],
@@ -2667,7 +2737,7 @@ export default function InventoryManagementSystem() {
                       const key = new Date(t.t).toDateString();
                       let d = days[days.length - 1];
                       if (!d || d.key !== key) { d = { key, t: t.t, items: [], sales: 0 }; days.push(d); }
-                      d.items.push(t); if (t.type === 'SALE') d.sales += t.revenue;
+                      d.items.push(t); if (t.type === 'SALE') d.sales += t.revenue; if (t.type === 'REFUND') d.sales -= t.revenue;
                     });
                     return days.map((d) => (
                       <section key={d.key} className="pt-4">
@@ -2680,7 +2750,7 @@ export default function InventoryManagementSystem() {
                             <li key={t.id} className="flex items-baseline gap-3 py-1.5">
                               <time dateTime={new Date(t.t).toISOString()} title={exactWhen(t.t)} className="w-[4.75rem] shrink-0 whitespace-nowrap tabular-nums text-slate-500">{clock(t.t)}</time>
                               <span className="min-w-0 flex-1">{txText(t)}</span>
-                              <span className="shrink-0 tabular-nums text-slate-500">{t.type === 'SALE' ? `+${fmt(t.revenue)}` : t.type === 'LOSS' ? `−${fmt(t.cost)}` : t.type === 'DELIVERY' && t.cost ? `−${fmt(t.cost)}` : ''}</span>
+                              <span className="shrink-0 tabular-nums text-slate-500">{t.type === 'SALE' ? `+${fmt(t.revenue)}` : t.type === 'REFUND' ? `−${fmt(t.revenue)}` : t.type === 'LOSS' ? `−${fmt(t.cost)}` : t.type === 'DELIVERY' && t.cost ? `−${fmt(t.cost)}` : ''}</span>
                             </li>
                           ))}
                         </ol>
@@ -2887,13 +2957,127 @@ export default function InventoryManagementSystem() {
         );
       })()}
 
+      {refund && (() => {
+        const p = products.find((x) => x.id === refund.id);
+        const qty = Math.max(0, toInt(refund.qty, 0));
+        const words = refund.search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const list = p ? [] : products.filter((x) => words.every((w) => x.name.toLowerCase().includes(w))).sort((a, b) => a.name.localeCompare(b.name));
+        const give = p ? (isOwner ? toMoney(refund.amount) : lastUnitPrice(p) * qty) : 0;
+        return (
+          <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setRefund(null); }}>
+            <form ref={rfDrag.ref} role="dialog" aria-modal="true" aria-labelledby="rf-title" onSubmit={confirmRefund} noValidate
+              className="sheet max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+              <Grabber handle={rfDrag.handle} />
+              {!p ? (
+                <>
+                  <h2 id="rf-title" className="text-xl font-semibold">What did the customer bring back?</h2>
+                  <label htmlFor="rf-find" className="sr-only">Find the product by name</label>
+                  <input id="rf-find" type="search" autoFocus value={refund.search} onChange={(e) => setRefund({ ...refund, search: e.target.value })}
+                    placeholder="Find the product by name" autoComplete="off" className="w11-input mt-4 h-11 w-full px-4 text-base" />
+                  <ul className="mt-2 max-h-[50vh] overflow-y-auto">
+                    {list.map((x) => (
+                      <li key={x.id}>
+                        <button type="button" onClick={() => pickRefund(x)} className="flex min-h-[52px] w-full items-center gap-3 py-2 text-left hover:text-white">
+                          <span className="min-w-0 flex-1 truncate font-medium">{x.name}</span>
+                          <span className="text-sm text-slate-500 tabular-nums">{fmt(lastUnitPrice(x))}</span>
+                        </button>
+                      </li>
+                    ))}
+                    {list.length === 0 && <li className="py-3 text-slate-500">No product is called that.</li>}
+                  </ul>
+                  <div className="mt-4 flex justify-end">
+                    <button type="button" onClick={() => setRefund(null)} className={`${btn.base} ${btn.plain}`}>Cancel</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h2 id="rf-title" className="text-xl font-semibold">Money back for {p.name}</h2>
+                  <div className="mt-4 grid gap-4">
+                    <Field label="How many came back?" htmlFor="rf-qty">
+                      <div className="flex items-center gap-2">
+                        <button type="button" aria-label="One less" onClick={() => setRefundQty(String(Math.max(1, qty - 1)))} className={`${btn.base} ${btn.plain} h-12 w-12 text-xl`}>−</button>
+                        <input id="rf-qty" type="number" min="1" step="1" inputMode="numeric" value={refund.qty} onChange={(e) => setRefundQty(e.target.value)}
+                          className={`${inputCls(false)} no-spin h-12 text-center text-xl font-semibold tabular-nums`} />
+                        <button type="button" aria-label="One more" onClick={() => setRefundQty(String(qty + 1))} className={`${btn.base} ${btn.plain} h-12 w-12 text-xl`}>+</button>
+                      </div>
+                    </Field>
+                    <fieldset>
+                      <legend className="mb-1 text-sm font-medium text-slate-700">Can it be sold again?</legend>
+                      <div className="-ml-2 flex flex-wrap gap-2">
+                        {[[true, 'Yes, put it back'], [false, 'No, it’s damaged']].map(([v, t]) => (
+                          <button key={t} type="button" aria-pressed={refund.back === v} onClick={() => setRefund({ ...refund, back: v })}
+                            className={`${btn.base} ${refund.back === v ? btn.textOn : btn.text} text-base`}>{t}</button>
+                        ))}
+                      </div>
+                    </fieldset>
+                    {isOwner && (
+                      <Field label="Money to give back ($)" htmlFor="rf-amount" hint="It sold for this. Change it if you give back less.">
+                        <input id="rf-amount" type="number" min="0" step="0.01" inputMode="decimal" value={refund.amount}
+                          onChange={(e) => setRefund({ ...refund, amount: e.target.value, error: '' })} className={inputCls(false)} />
+                      </Field>
+                    )}
+                    {!isOwner && (
+                      <Field label="Why did they bring it back?" htmlFor="rf-why" hint="The owner will read this.">
+                        <textarea id="rf-why" rows={2} value={refund.why} onChange={(e) => setRefund({ ...refund, why: e.target.value, error: '' })}
+                          className={inputCls(refund.error && refund.why.trim().length < 3)} />
+                      </Field>
+                    )}
+                    <p className={refund.error ? 'text-red-600' : 'text-slate-700'} aria-live="polite">
+                      {refund.error || (
+                        <>Give the customer <b className="text-xl tabular-nums">{fmt(Number.isFinite(give) ? give : 0)}</b>.{' '}
+                          {refund.back ? `Stock goes from ${p.shelf_stock} to ${p.shelf_stock + qty}.` : 'Stock stays the same.'}</>
+                      )}
+                    </p>
+                  </div>
+                  <div className="mt-5 flex justify-end gap-2">
+                    <button type="button" onClick={() => setRefund(null)} className={`${btn.base} ${btn.plain}`}>Cancel</button>
+                    <button type="submit" className={`${btn.base} ${btn.primary}`}>Done, money given back</button>
+                  </div>
+                </>
+              )}
+            </form>
+          </div>
+        );
+      })()}
+
+      {writeOff && !writeOff.id && (() => {
+        const words = (writeOff.search || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const list = products.filter((x) => x.shelf_stock > 0 && words.every((w) => x.name.toLowerCase().includes(w))).sort((a, b) => a.name.localeCompare(b.name));
+        return (
+          <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>
+            <div ref={woDrag.ref} role="dialog" aria-modal="true" aria-labelledby="wo-pick-title"
+              className="sheet max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
+              <Grabber handle={woDrag.handle} />
+              <h2 id="wo-pick-title" className="text-xl font-semibold">What is broken or spoiled?</h2>
+              <label htmlFor="wo-find" className="sr-only">Find the product by name</label>
+              <input id="wo-find" type="search" autoFocus value={writeOff.search} onChange={(e) => setWriteOff({ ...writeOff, search: e.target.value })}
+                placeholder="Find the product by name" autoComplete="off" className="w11-input mt-4 h-11 w-full px-4 text-base" />
+              <ul className="mt-2 max-h-[50vh] overflow-y-auto">
+                {list.map((x) => (
+                  <li key={x.id}>
+                    <button type="button" onClick={() => setWriteOff({ ...writeOff, id: x.id })} className="flex min-h-[52px] w-full items-center gap-3 py-2 text-left hover:text-white">
+                      <span className="min-w-0 flex-1 truncate font-medium">{x.name}</span>
+                      <span className="text-sm text-slate-500 tabular-nums">{x.shelf_stock} in stock</span>
+                    </button>
+                  </li>
+                ))}
+                {list.length === 0 && <li className="py-3 text-slate-500">No product in stock is called that.</li>}
+              </ul>
+              <div className="mt-4 flex justify-end">
+                <button type="button" onClick={() => setWriteOff(null)} className={`${btn.base} ${btn.plain}`}>Cancel</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {writeOff && woProduct && (
         <div className="sheet-backdrop fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={(e) => { if (e.target === e.currentTarget) setWriteOff(null); }}>
           <form ref={woDrag.ref} role="dialog" aria-modal="true" aria-labelledby="wo-title" onSubmit={confirmWriteOff}
             className="sheet w-full max-w-md rounded-t-3xl bg-night p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-3xl sm:pb-5">
             <Grabber handle={woDrag.handle} />
             <h2 id="wo-title" className="text-xl font-semibold">Write off {woProduct.name}</h2>
-            <p className="mt-1 text-sm text-slate-600">For broken, expired or spoiled stock. It leaves the count and its cost goes into the money records as a loss.</p>
+            <p className="mt-1 text-sm text-slate-600">For broken, expired or spoiled stock. It comes off the count{isOwner ? ' and its cost goes into the money records as a loss' : ''}.</p>
             <div className="mt-4 grid gap-4">
               <p className="text-sm text-slate-600">{woProduct.shelf_stock} in stock now.</p>
               <div className="grid grid-cols-2 gap-3">
@@ -2907,9 +3091,17 @@ export default function InventoryManagementSystem() {
                   </select>
                 </Field>
               </div>
-              <p className="rounded-lg bg-white/10 px-3 py-2 text-sm text-amber-900">
-                Loss recorded: <b className="tabular-nums">{fmt(woQty * unitCost(woProduct))}</b> ({woQty} × {fmt(unitCost(woProduct))} cost)
-              </p>
+              {!isOwner && (
+                <Field label="What happened?" htmlFor="wo-why" error={writeOff.whyError} hint="The owner will read this.">
+                  <textarea id="wo-why" rows={2} value={writeOff.why} onChange={(e) => setWriteOff({ ...writeOff, why: e.target.value, whyError: '' })}
+                    className={inputCls(writeOff.whyError)} />
+                </Field>
+              )}
+              {isOwner && (
+                <p className="rounded-lg bg-white/10 px-3 py-2 text-sm text-amber-900">
+                  Loss recorded: <b className="tabular-nums">{fmt(woQty * unitCost(woProduct))}</b> ({woQty} × {fmt(unitCost(woProduct))} cost)
+                </p>
+              )}
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={() => setWriteOff(null)} className={`${btn.base} ${btn.plain}`}>Cancel</button>
